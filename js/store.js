@@ -27,6 +27,7 @@ const defaults = () => ({
   stars: 0,
   egg: 0,
   stickers: [],
+  placed: {}, // eingeklebte Sticker: {Nummer: {p: Seite, x, y}}
   days: {},
   played: {},
 });
@@ -48,7 +49,7 @@ export function save() {
 
 export function resetProgress() {
   const d = defaults();
-  Object.assign(state, { items: d.items, stars: 0, egg: 0, stickers: [], days: {}, played: {} });
+  Object.assign(state, { items: d.items, stars: 0, egg: 0, stickers: [], placed: {}, days: {}, played: {} });
   save();
 }
 

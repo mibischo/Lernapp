@@ -341,3 +341,22 @@ svg.gt { display: inline-block; vertical-align: middle; width: auto; }
   .haus-row { width: 170px; }
   .haus-row span { min-height: 58px; }
 }
+
+/* ---------- Stickerbuch ---------- */
+.albumv { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; touch-action: none; }
+.albumv .bar { margin: 0; flex: none; }
+.ptabs { display: flex; gap: 8px; margin-left: auto; }
+.ptab { width: 62px; height: 58px; border-radius: 16px; background: #fff; box-shadow: var(--shadow); font-size: 30px; }
+.ptab.on { background: var(--sun); }
+.book { flex: 1; min-height: 0; position: relative; border-radius: 26px; overflow: hidden; box-shadow: var(--shadow); border: 6px solid #fff; }
+.book.urzeit { background: radial-gradient(circle at 82% 16%, #ffe27a 0 7%, transparent 7.5%), linear-gradient(#aee3ff 0 52%, #9bd66e 52% 100%); }
+.book.meer { background: linear-gradient(#bfe9ff 0 16%, #4fb3e8 16% 60%, #1f6fb5 100%); }
+.book.dschungel { background: radial-gradient(ellipse at 15% 0, #2f9e5b 0 22%, transparent 22.5%), radial-gradient(ellipse at 85% 0, #2f9e5b 0 26%, transparent 26.5%), linear-gradient(#d9f7c2 0 62%, #7cc46a 62% 100%); }
+.book.weltall { background: radial-gradient(circle at 20% 25%, #fff 0 .4%, transparent .5%), radial-gradient(circle at 70% 15%, #fff 0 .3%, transparent .4%), radial-gradient(circle at 45% 70%, #fff 0 .35%, transparent .45%), radial-gradient(circle at 88% 60%, #fff 0 .4%, transparent .5%), radial-gradient(circle at 12% 80%, #ffe27a 0 6%, transparent 6.5%), linear-gradient(160deg, #1b1f4b, #3b2a7a); }
+.book-hint { position: absolute; inset: 0; margin: auto; height: 1.4em; text-align: center; font-size: 24px; font-weight: 800; color: rgba(255, 255, 255, .95); text-shadow: 0 2px 6px rgba(0, 0, 0, .35); pointer-events: none; }
+.stick { font-size: clamp(48px, 9vmin, 92px); line-height: 1; touch-action: none; cursor: grab; filter: drop-shadow(0 3px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 5px 4px rgba(0, 0, 0, .25)); }
+.book .stick { position: absolute; transform: translate(-50%, -50%); }
+.stick.ghost { position: fixed; z-index: 60; transform: translate(-50%, -50%) scale(1.15) rotate(-6deg); pointer-events: none; }
+.tray { flex: none; min-height: 104px; background: #fff; border-radius: 22px; box-shadow: var(--shadow); padding: 8px 14px; display: flex; align-items: center; gap: 12px; overflow-x: auto; }
+.tray-egg { margin-left: auto; display: flex; flex-direction: column; align-items: center; font-size: 44px; line-height: 1; flex: none; }
+.tray-egg small, .tray-hint { font-size: 15px; font-weight: 800; color: #8390b3; }

@@ -6,7 +6,7 @@ import { InkPad } from './ink.js';
 import { bbox } from './recog.js';
 import { state, item, bump, plain } from './store.js';
 import { sfx, canSpeak } from './audio.js';
-import { forms, ANLAUT, RAINBOW, COUNT_THINGS, wordBank, syllables, syllabify, isVowel, cap, pick, shuffle } from './content.js';
+import { syllableSound, syllablesSound, forms, ANLAUT, RAINBOW, COUNT_THINGS, wordBank, syllables, syllabify, isVowel, cap, pick, shuffle } from './content.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const letterCands = () => [...new Set(state.settings.letters.flatMap((id) => (id === 'ß' ? ['ß'] : [...id.toUpperCase(), ...id.toLowerCase()])))];
@@ -114,7 +114,7 @@ export function roundDigit(d) {
 
 // ---------------------------------------------------------------- Lernwörter
 
-const sylSpeech = (w) => w.split('-').join(', ');
+const sylSpeech = (w) => syllablesSound(w.split('-'));
 
 export function roundWords(list) {
   const words = shuffle(list.words).sort((a, b) => item('W:' + plain(a)).lvl - item('W:' + plain(b)).lvl).slice(0, 5);
@@ -163,7 +163,7 @@ export function roundSilben() {
       ctx.setPrompt(audio
         ? `<div class="p-hear">👂</div><div class="p-count">${t + 1} / ${targets.length}</div>`
         : `<div class="p-model">${textSVG(shown, { em: 1 })}</div><div class="p-count">Finde die gleiche Silbe!</div>`);
-      const speak = () => ctx.say(target.toLowerCase(), { rate: 0.75 });
+      const speak = () => ctx.say(syllableSound(target), { rate: 0.75 });
       ctx.setRepeat(speak);
       if (t === 0) { ctx.say('Hör gut zu und tippe die Silbe an!'); await wait(audio ? 2300 : 0); }
       speak();
@@ -256,7 +256,7 @@ const detectiveStep = (w, first) => async (ctx) => {
 
   // Teil 2: Silbenbögen ziehen
   ctx.setPrompt(`<div class="p-task">⌣ Mach die Silbenbögen!</div>`);
-  const s2 = first ? 'Jetzt mach unter jede Silbe einen Bogen. Sprich das Wort dabei: ' + w.syl.join(', ') : 'Mach die Silbenbögen: ' + w.syl.join(', ');
+  const s2 = first ? 'Jetzt mach unter jede Silbe einen Bogen. Sprich das Wort dabei: ' + syllablesSound(w.syl) : 'Mach die Silbenbögen: ' + syllablesSound(w.syl);
   ctx.setRepeat(() => ctx.say(s2));
   ctx.say(s2);
   const ranges = [];
@@ -589,7 +589,7 @@ export function roundPiloten() {
     const pad = createWritePad(ctx.main, {
       text: w.word, mode: 'box', color: '#2b3a67', cands: vowels, given: [...w.word].map((c) => !isVowel(c)),
     });
-    ctx.setRepeat(() => ctx.say(`${w.word}. ${w.syl.join(', ')}.`));
+    ctx.setRepeat(() => ctx.say(`${w.word}. ${syllablesSound(w.syl)}.`));
     ctx.say((i === 0 ? 'Welche Piloten fehlen? Schreib sie in die leeren Kästchen. ' : '') + w.word + '.');
     ctx.mistakes += await pad.done;
   });

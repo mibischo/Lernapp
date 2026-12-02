@@ -181,6 +181,21 @@ export function syllables(letters) {
 
 export const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
+/**
+ * Schreibweise einer Silbe für die Sprachausgabe. Kurze Silben wie "ru" oder "mu" werden sonst
+ * buchstabiert ("er-u"). Mit Dehnungs-h bzw. Doppelkonsonant liest die Stimme sie als Wort.
+ */
+export function syllableSound(syl) {
+  const t = syl.toLowerCase();
+  const V = 'aeiouäöü';
+  if (t.length !== 2) return t;
+  const [a, b] = t;
+  if (!V.includes(a) && V.includes(b)) return b === 'i' ? a + 'ie' : t + 'h'; // mu -> muh, mi -> mie
+  if (V.includes(a) && !V.includes(b)) return t + b; // am -> amm
+  return t;
+}
+export const syllablesSound = (syls) => syls.map(syllableSound).join(', ');
+
 export const STICKERS = [
   ['🦕', 'Langhals'], ['🦖', 'T-Rex'], ['🐊', 'Krokodil'], ['🐢', 'Schildkröte'], ['🦎', 'Eidechse'], ['🐉', 'Drache'],
   ['🦁', 'Löwe'], ['🐯', 'Tiger'], ['🐘', 'Elefant'], ['🦒', 'Giraffe'], ['🦓', 'Zebra'], ['🦛', 'Nilpferd'],

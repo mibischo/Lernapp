@@ -1,8 +1,8 @@
 // Dino-Lernwelt: Startseite, Navigation, Rundenablauf, Belohnungen, Eltern-Bereich.
 import { state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS } from './store.js';
-import { say, hush, sfx, canSpeak } from './audio.js';
+import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
 import { textSVG, hasGlyph } from './glyphs.js';
-import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, BOOK_ORDER, forms, syllables, syllabify, pick, shuffle } from './content.js';
+import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, BOOK_ORDER, forms, syllableSound, syllables, syllabify, pick, shuffle } from './content.js';
 import {
   roundLetter, roundDigit, roundWords, roundSilben, roundDetektiv, roundLesen, roundCount, roundCalc,
   roundHaus, roundNachbar, roundVergleich, roundPiloten, lesenWords, pilotenWords,
@@ -144,7 +144,7 @@ views.home = () => {
         <div class="week">${week().map((w) => `<div class="wd ${w.today ? 'today' : ''} ${w.done ? 'done' : ''}"><span>${w.name}</span><em>${w.done ? '😊' : w.today ? '🙂' : w.future ? '' : '·'}</em></div>`).join('')}</div>
         <button class="eggcard" id="album">
           <span class="egg">${next ? '🥚' : '🏆'}</span>
-          <span class="eggt"><b>Sticker-Album</b>
+          <span class="eggt"><b>Stickerbuch</b>
             <span class="eggbar"><i style="width:${next ? Math.min(100, (state.egg / EGG_COST) * 100) : 100}%"></i></span>
             <small>${state.stickers.length} von ${STICKERS.length} gesammelt</small></span>
         </button>
@@ -271,15 +271,75 @@ views.lists = () => {
   });
 };
 
+// Stickerbuch: gesammelte Sticker aus der Ablage auf eine Bildseite ziehen und einkleben.
+const PAGES = [['🌋', 'urzeit'], ['🌊', 'meer'], ['🌴', 'dschungel'], ['🚀', 'weltall']];
+let albumPage = 0;
+
 views.album = () => {
-  const have = state.stickers.length;
-  app.innerHTML = page('Sticker-Album', `
-    <p class="legend">Für ${EGG_COST} Sterne schlüpft ein neuer Sticker. Noch ${Math.max(0, EGG_COST - state.egg)} ⭐ bis zum nächsten!</p>
-    <div class="album">${STICKERS.map(([e, n], i) => i < have
-    ? `<button class="stk got" data-n="${esc(n)}"><span>${e}</span><small>${esc(n)}</small></button>`
-    : `<div class="stk ${i === have ? 'next' : ''}"><span>${i === have ? '🥚' : '❔'}</span><small>${i === have ? `${state.egg} / ${EGG_COST} ⭐` : ''}</small></div>`).join('')}</div>`);
+  state.placed = state.placed || {};
+  const next = STICKERS[state.stickers.length];
+  app.innerHTML = `
+  <div class="albumv">
+    <header class="bar"><button class="back" id="back" aria-label="Zurück">←</button><h1>Stickerbuch</h1>
+      <div class="ptabs">${PAGES.map((p, i) => `<button class="ptab ${i === albumPage ? 'on' : ''}" data-p="${i}">${p[0]}</button>`).join('')}</div>
+    </header>
+    <div class="book ${PAGES[albumPage][1]}" id="book"></div>
+    <div class="tray" id="tray"></div>
+  </div>`;
   bindBack();
-  app.querySelectorAll('.stk.got').forEach((b) => { b.onclick = () => { sfx.tap(); say(b.dataset.n); }; });
+  const book = app.querySelector('#book');
+  const tray = app.querySelector('#tray');
+  app.querySelectorAll('.ptab').forEach((t) => { t.onclick = () => { sfx.tap(); albumPage = Number(t.dataset.p); views.album(); }; });
+
+  function draw() {
+    const here = Object.entries(state.placed).filter(([, v]) => v.p === albumPage);
+    book.innerHTML = here.map(([i, v]) => `<span class="stick" data-i="${i}" style="left:${v.x * 100}%;top:${v.y * 100}%">${STICKERS[i][0]}</span>`).join('')
+      + (here.length ? '' : '<p class="book-hint">Zieh deine Sticker hierher und kleb sie ein!</p>');
+    const loose = state.stickers.filter((i) => !state.placed[i]);
+    tray.innerHTML = loose.map((i) => `<span class="stick loose" data-i="${i}">${STICKERS[i][0]}</span>`).join('')
+      + (next ? `<span class="tray-egg"><span>🥚</span><small>${state.egg} / ${EGG_COST} ⭐</small></span>` : '')
+      + (!loose.length && !state.stickers.length ? '<small class="tray-hint">Für 8 Sterne schlüpft dein erster Sticker.</small>' : '');
+    app.querySelectorAll('.stick').forEach((el) => { el.onpointerdown = (e) => drag(e, Number(el.dataset.i), el); });
+  }
+
+  function drag(e, i, el) {
+    e.preventDefault();
+    const ghost = document.createElement('span');
+    ghost.className = 'stick ghost';
+    ghost.textContent = STICKERS[i][0];
+    document.body.appendChild(ghost);
+    el.style.visibility = 'hidden';
+    const sx = e.clientX, sy = e.clientY;
+    let moved = false;
+    const move = (ev) => {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) moved = true;
+      ghost.style.left = ev.clientX + 'px';
+      ghost.style.top = ev.clientY + 'px';
+    };
+    move(e);
+    const up = (ev) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      ghost.remove();
+      const r = book.getBoundingClientRect();
+      const inside = ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY < r.bottom;
+      if (!moved) say(STICKERS[i][1]); // nur angetippt: Namen sagen
+      else if (ev.type === 'pointerup' && inside) {
+        state.placed[i] = { p: albumPage, x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height };
+        sfx.ok();
+      } else if (ev.type === 'pointerup') {
+        delete state.placed[i]; // aus dem Buch gezogen: zurück in die Ablage
+        sfx.tap();
+      }
+      save();
+      draw();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+  draw();
 };
 
 // ---------------------------------------------------------------- Runde spielen
@@ -341,6 +401,7 @@ function showResult(round, res) {
       ${stk ? `<div class="res-stk"><div class="hatch"><span class="h-egg">🥚</span><span class="h-new">${stk[0]}</span></div><b>Neuer Sticker: ${esc(stk[1])}!</b></div>`
     : `<div class="res-egg"><span>🥚</span><span class="eggbar"><i style="width:${Math.min(100, (state.egg / EGG_COST) * 100)}%"></i></span><small>noch ${Math.max(0, EGG_COST - state.egg)} ⭐</small></div>`}
       <div class="res-btns">
+        ${stk ? '<button class="btn go wide" id="stick">Einkleben 📒</button>' : ''}
         ${more ? '<button class="btn go wide" id="next">Weiter ▶</button>' : '<button class="btn go wide" id="home">Fertig 🏠</button>'}
         ${more ? '<button class="btn ghost" id="home">🏠</button>' : '<button class="btn ghost" id="again">Noch eine Runde ↻</button>'}
       </div>
@@ -354,6 +415,7 @@ function showResult(round, res) {
   const on = (id, fn) => { const b = app.querySelector('#' + id); if (b) b.onclick = () => { sfx.tap(); fn(); }; };
   on('next', () => start(session.shift(), true));
   on('home', () => go('home'));
+  on('stick', () => go('album'));
   on('again', () => { const g = freeGames(); start(pick(g)[1]); });
 }
 
@@ -408,7 +470,9 @@ views.parents = () => {
       <label class="chk"><input id="p-pen" type="checkbox" ${s.penOnly ? 'checked' : ''}> Nur der Stift schreibt (Handballen wird ignoriert, sobald ein Stift erkannt wurde)</label>
       <label class="chk"><input id="p-voice" type="checkbox" ${s.voice ? 'checked' : ''}> Sprachausgabe (Anweisungen und Ansage vorlesen)</label>
       <label class="chk"><input id="p-sound" type="checkbox" ${s.sound ? 'checked' : ''}> Töne</label>
+      <label>Stimme <select id="p-voicesel"><option value="">automatisch (beste verfügbare)</option>${germanVoices().map((v) => `<option value="${esc(v.name)}" ${v.name === s.voiceName ? 'selected' : ''}>${esc(v.name)}${v.localService ? '' : ' (online)'}</option>`).join('')}</select></label>
       <button class="btn ghost" id="p-test">🔊 Sprachausgabe testen</button>
+      <p class="hint">Die Stimmen kommen vom Tablet. Natürlichere Stimmen: Android-Einstellungen → Bedienungshilfen → Sprachausgabe → Zahnrad bei „Google Sprachdienste“ → Sprachdaten installieren → Deutsch, dort eine andere Stimme wählen und laden. Danach hier testen.</p>
       <p class="hint" id="p-voiceinfo">${'speechSynthesis' in window ? '' : 'Dieses Gerät bietet keine Sprachausgabe im Browser. Die Silben-Übung zeigt dann die Silbe an, statt sie vorzulesen.'}</p>
     </section>
 
@@ -431,8 +495,9 @@ views.parents = () => {
   set('#p-pen', 'change', (t) => { s.penOnly = t.checked; });
   set('#p-voice', 'change', (t) => { s.voice = t.checked; });
   set('#p-sound', 'change', (t) => { s.sound = t.checked; });
+  set('#p-voicesel', 'change', (t) => { s.voiceName = t.value; refreshVoice(); say('Hallo! So klinge ich. Ansage: Lama.'); });
   $('#p-test').onclick = () => {
-    say('Hallo! Ich bin der Lern-Dino. Ansage: Lama.');
+    say('Hallo! Ich bin der Lern-Dino. Ansage: Lama. Und jetzt Silben: ' + ['ru', 'mu', 'la', 'so', 'wi', 'am'].map(syllableSound).join(', ') + '.');
     if (!canSpeak()) $('#p-voiceinfo').textContent = 'Sprachausgabe ist ausgeschaltet oder nicht verfügbar.';
   };
   app.querySelectorAll('.lchip').forEach((b) => {

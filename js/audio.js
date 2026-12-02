@@ -39,11 +39,19 @@ export const sfx = {
 };
 
 let voice = null;
-function pickVoice() {
-  if (!('speechSynthesis' in window)) return;
-  const vs = speechSynthesis.getVoices();
-  voice = vs.find((v) => /^de[-_]AT/i.test(v.lang)) || vs.find((v) => /^de/i.test(v.lang)) || null;
+
+/** Alle deutschen Stimmen des Geräts, die besten zuerst (Online-/Premium-Stimmen klingen natürlicher). */
+export function germanVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  const score = (v) => (v.localService ? 0 : 4) + (/natural|neural|premium|enhanced|wavenet|online/i.test(v.name) ? 2 : 0) + (/^de[-_]AT/i.test(v.lang) ? 1 : 0);
+  return speechSynthesis.getVoices().filter((v) => /^de/i.test(v.lang)).sort((x, y) => score(y) - score(x));
 }
+
+function pickVoice() {
+  const vs = germanVoices();
+  voice = vs.find((v) => v.name === state.settings.voiceName) || vs[0] || null;
+}
+export const refreshVoice = pickVoice;
 if ('speechSynthesis' in window) {
   pickVoice();
   speechSynthesis.addEventListener?.('voiceschanged', pickVoice);
@@ -60,7 +68,7 @@ export function say(text, { rate = 0.9 } = {}) {
     u.lang = voice?.lang || 'de-DE';
     if (voice) u.voice = voice;
     u.rate = rate;
-    u.pitch = 1.1;
+    u.pitch = 1;
     speechSynthesis.speak(u);
   } catch { /* Sprachausgabe nicht verfügbar */ }
 }
