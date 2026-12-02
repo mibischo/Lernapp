@@ -1,0 +1,459 @@
+// Die Übungen. Jede Runde ist {id, title, icon, steps:[async (ctx) => {}], finish(fehler)}.
+// ctx: {main, setPrompt(html), say(text), setRepeat(fn), mistakes}
+import { glyph, layout, textSVG } from './glyphs.js';
+import { createWritePad, createNumberInput } from './pads.js';
+import { InkPad } from './ink.js';
+import { bbox } from './recog.js';
+import { state, item, bump, plain } from './store.js';
+import { sfx, canSpeak } from './audio.js';
+import { ANLAUT, RAINBOW, COUNT_THINGS, wordBank, syllables, syllabify, isVowel, cap, pick, shuffle } from './content.js';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const letterCands = () => state.settings.letters.flatMap((l) => [l, l.toLowerCase()]);
+const DIGITS = [...'0123456789'];
+
+function shake(el) {
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+}
+
+// ---------------------------------------------------------------- Bausteine
+
+const traceStep = (text, { color, demo, prompt = '', speak = '' }) => async (ctx) => {
+  ctx.setPrompt(prompt);
+  const pad = createWritePad(ctx.main, { text, mode: 'trace', color });
+  ctx.setRepeat(() => { ctx.say(speak); pad.demo(); });
+  ctx.say(speak);
+  if (demo) pad.demo();
+  ctx.mistakes += await pad.done;
+};
+
+const boxStep = (text, { prompt = '', speak = '', cands, after }) => async (ctx) => {
+  ctx.setPrompt(prompt);
+  const pad = createWritePad(ctx.main, { text, mode: 'box', color: '#2b3a67', cands });
+  ctx.setRepeat(() => ctx.say(speak));
+  ctx.say(speak);
+  const m = await pad.done;
+  ctx.mistakes += m;
+  if (after) after(m);
+};
+
+const big = (html) => `<div class="p-big">${html}</div>`;
+const model = (text) => `<div class="p-model">${textSVG(text, { em: 1 })}</div>`;
+
+// ---------------------------------------------------------------- Buchstaben
+
+export function roundLetter(L) {
+  const key = 'L:' + L;
+  const lvl = item(key).lvl;
+  const l = L.toLowerCase();
+  const an = ANLAUT[L] || [];
+  const pic = (i) => an.length ? an[i % an.length] : ['', ''];
+  const head = (i) => `${big(pic(i)[1])}<div class="p-word">${pic(i)[0]}</div>`;
+  const steps = [];
+  if (lvl === 0) {
+    const s1 = `${pic(0)[0]}. Schau zu und fahr den Buchstaben nach!`;
+    steps.push(traceStep(L, { color: RAINBOW[0], demo: true, prompt: head(0), speak: s1 }));
+    steps.push(traceStep(L, { color: RAINBOW[3], prompt: head(0), speak: 'Und noch einmal in Blau!' }));
+    steps.push(traceStep(l, { color: RAINBOW[2], demo: true, prompt: head(1), speak: 'Jetzt der kleine Buchstabe.' }));
+    steps.push(traceStep(l, { color: RAINBOW[4], prompt: head(1), speak: 'Noch einmal!' }));
+    steps.push(traceStep(L + l, { color: RAINBOW[1], prompt: head(2), speak: 'Jetzt beide zusammen.' }));
+  } else if (lvl === 1) {
+    for (let i = 0; i < 3; i++) {
+      steps.push(boxStep(L + l, {
+        prompt: head(i) + model(L + l),
+        speak: i === 0 ? 'Schreib den großen und den kleinen Buchstaben ab. Dann tippe auf das Hakerl.' : 'Und noch einmal!',
+        cands: letterCands(),
+      }));
+    }
+  } else {
+    for (let i = 0; i < 3; i++) {
+      steps.push(boxStep(L + l, {
+        prompt: head(i),
+        speak: `Womit fängt ${pic(i)[0]} an? Schreib den großen und den kleinen Buchstaben!`,
+        cands: letterCands(),
+      }));
+    }
+  }
+  return { id: 'letters', title: L + l, icon: '✏️', steps, finish: (m) => bump(key, m === 0) };
+}
+
+// ---------------------------------------------------------------- Ziffern
+
+export function roundDigit(d) {
+  const key = 'D:' + d;
+  const lvl = item(key).lvl;
+  const n = Number(d);
+  const thing = pick(COUNT_THINGS);
+  const things = `<div class="p-things">${n ? thing.repeat(n) : '<span class="p-none">nichts</span>'}</div>`;
+  const steps = [];
+  if (lvl === 0) {
+    steps.push(traceStep(d, { color: RAINBOW[0], demo: true, prompt: things, speak: `Das ist die Zahl ${d}. Fahr sie nach!` }));
+    steps.push(traceStep(d, { color: RAINBOW[3], prompt: things, speak: 'Noch einmal in Blau!' }));
+    steps.push(traceStep(d, { color: RAINBOW[2], prompt: things, speak: 'Und in Grün!' }));
+  } else if (lvl === 1) {
+    for (let i = 0; i < 3; i++) {
+      steps.push(boxStep(d, { prompt: things + model(d), speak: i ? 'Noch einmal!' : `Schreib die Zahl ${d} ab!`, cands: DIGITS }));
+    }
+  } else {
+    for (let i = 0; i < 3; i++) {
+      steps.push(boxStep(d, { prompt: things, speak: i ? 'Noch einmal!' : `Schreib die Zahl ${d}!`, cands: DIGITS }));
+    }
+  }
+  return { id: 'digits', title: d, icon: '🔢', steps, finish: (m) => bump(key, m === 0) };
+}
+
+// ---------------------------------------------------------------- Lernwörter
+
+const sylSpeech = (w) => w.split('-').join(', ');
+
+export function roundWords(list) {
+  const words = shuffle(list.words).sort((a, b) => item('W:' + plain(a)).lvl - item('W:' + plain(b)).lvl).slice(0, 5);
+  const steps = words.map((hyph, i) => {
+    const w = plain(hyph);
+    const key = 'W:' + w;
+    const lvl = item(key).lvl;
+    const after = (m) => bump(key, m === 0);
+    if (lvl === 0) {
+      return async (ctx) => {
+        const before = ctx.mistakes;
+        await traceStep(w, { color: RAINBOW[i % 5], prompt: `<div class="p-hear">👂</div>`, speak: `${w}. Fahr das Wort nach!` })(ctx);
+        after(ctx.mistakes - before);
+      };
+    }
+    if (lvl === 1) {
+      return boxStep(w, { prompt: model(w), speak: `${w}. Schreib das Wort ab!`, cands: letterCands(), after });
+    }
+    return boxStep(w, {
+      prompt: `<div class="p-hear">👂</div>`,
+      speak: `Ansage: ${w}. ${sylSpeech(hyph)}.`,
+      cands: letterCands(),
+      after,
+    });
+  });
+  return { id: 'words:' + list.id, title: list.title, icon: '📝', steps, finish: () => {} };
+}
+
+// ---------------------------------------------------------------- Silben
+
+export function roundSilben() {
+  const key = 'G:silben';
+  const lvl = item(key).lvl;
+  const pool = shuffle(syllables(state.settings.letters));
+  const caps = lvl % 2 === 1;
+  const cellsTxt = pool.slice(0, 12).map((s) => (caps ? cap(s) : s));
+  const targets = shuffle(cellsTxt).slice(0, 8);
+  const audio = canSpeak();
+  const step = async (ctx) => {
+    ctx.main.innerHTML = `<div class="silben">${cellsTxt.map((s, i) => `<button class="sil" data-i="${i}">${textSVG(s, { em: 1 })}</button>`).join('')}</div>`;
+    const btns = [...ctx.main.querySelectorAll('.sil')];
+    for (let t = 0; t < targets.length; t++) {
+      const target = targets[t];
+      // Ohne Sprachausgabe: Silbe in anderer Schreibweise zeigen und die gleiche suchen
+      const shown = caps ? target.toLowerCase() : cap(target);
+      ctx.setPrompt(audio
+        ? `<div class="p-hear">👂</div><div class="p-count">${t + 1} / ${targets.length}</div>`
+        : `<div class="p-model">${textSVG(shown, { em: 1 })}</div><div class="p-count">Finde die gleiche Silbe!</div>`);
+      const speak = () => ctx.say(target.toLowerCase(), { rate: 0.75 });
+      ctx.setRepeat(speak);
+      if (t === 0) { ctx.say('Hör gut zu und tippe die Silbe an!'); await wait(audio ? 2300 : 0); }
+      speak();
+      let wrong = 0;
+      await new Promise((res) => {
+        btns.forEach((b) => {
+          b.onclick = () => {
+            if (b.classList.contains('hit')) return;
+            if (cellsTxt[b.dataset.i] === target) {
+              b.classList.add('hit');
+              b.classList.remove('hint');
+              sfx.ok();
+              res();
+            } else {
+              ctx.mistakes++;
+              wrong++;
+              sfx.no();
+              shake(b);
+              if (wrong >= 2) btns[cellsTxt.indexOf(target)].classList.add('hint');
+              setTimeout(speak, 500);
+            }
+          };
+        });
+      });
+      await wait(450);
+    }
+  };
+  return { id: 'silben', title: 'Silben', icon: '🎈', steps: [step], finish: (m) => bump(key, m <= 1) };
+}
+
+// ---------------------------------------------------------------- Wörter-Detektiv
+
+function detectiveWords() {
+  const letters = state.settings.letters;
+  const own = state.lists.flatMap((l) => l.words).map((h) => ({ syl: h.split('-'), word: plain(h) }));
+  const all = [...own, ...wordBank(letters).filter((w) => w.lvl === 1)];
+  const seen = new Set();
+  return all.filter((w) => !seen.has(w.word) && seen.add(w.word) && w.word.length <= 7);
+}
+
+const detectiveStep = (w, first) => async (ctx) => {
+  const lay = layout(w.word, 40);
+  const pad = 40;
+  const total = lay.width + 2 * pad;
+  const hgt = 440;
+  const W = ctx.main.clientWidth - 12;
+  const H = ctx.main.clientHeight - 70;
+  const U = Math.min(H / hgt, W / total, 1.3);
+  ctx.main.innerHTML = `
+    <div class="wp"><div class="wp-stage det" style="width:${total * U}px;height:${hgt * U}px">
+      <svg viewBox="0 -50 ${total} ${hgt}" preserveAspectRatio="none">
+        <line x1="0" y1="200" x2="${total}" y2="200" class="lin base"/>
+        <g class="arcs"></g>
+        ${lay.items.map((it, i) => `<g class="dl" data-i="${i}" transform="translate(${it.x + pad} 0)">
+            <rect x="-18" y="-40" width="${it.w + 36}" height="270" rx="20" class="dl-bg"/>
+            ${it.g.strokes.map((s) => `<path d="${s.d}"/>`).join('')}</g>`).join('')}
+      </svg><canvas style="pointer-events:none"></canvas></div>
+      <div class="wp-tools"><button class="btn ghost erase" style="visibility:hidden">🧽</button></div></div>`;
+  const stage = ctx.main.querySelector('.wp-stage');
+  const letters = [...ctx.main.querySelectorAll('.dl')];
+
+  // Teil 1: Selbstlaute gelb markieren
+  ctx.setPrompt(`<div class="p-task">👑 Tippe alle Selbstlaute an!</div>`);
+  const s1 = first ? 'Tippe alle Selbstlaute an: a, e, i, o, u. Sie werden gelb!' : 'Tippe die Selbstlaute an!';
+  ctx.setRepeat(() => ctx.say(s1));
+  ctx.say(s1);
+  const chars = [...w.word];
+  let left = chars.filter(isVowel).length;
+  if (left) {
+    await new Promise((res) => {
+      letters.forEach((g) => {
+        g.onclick = () => {
+          const ch = chars[g.dataset.i];
+          if (g.classList.contains('vow')) return;
+          if (isVowel(ch)) {
+            g.classList.add('vow');
+            sfx.ok();
+            if (--left === 0) res();
+          } else {
+            ctx.mistakes++;
+            sfx.no();
+            shake(stage);
+          }
+        };
+      });
+    });
+    letters.forEach((g) => { g.onclick = null; });
+    await wait(500);
+  }
+
+  // Teil 2: Silbenbögen ziehen
+  ctx.setPrompt(`<div class="p-task">⌣ Mach die Silbenbögen!</div>`);
+  const s2 = first ? 'Jetzt mach unter jede Silbe einen Bogen. Sprich das Wort dabei: ' + w.syl.join(', ') : 'Mach die Silbenbögen: ' + w.syl.join(', ');
+  ctx.setRepeat(() => ctx.say(s2));
+  ctx.say(s2);
+  const ranges = [];
+  let ci = 0;
+  for (const s of w.syl) {
+    const a = lay.items[ci];
+    const b = lay.items[ci + [...s].length - 1];
+    ranges.push([a.x + pad, b.x + b.w + pad]);
+    ci += [...s].length;
+  }
+  const gArcs = ctx.main.querySelector('.arcs');
+  const canvas = ctx.main.querySelector('canvas');
+  canvas.style.pointerEvents = 'auto';
+  const erase = ctx.main.querySelector('.erase');
+  erase.style.visibility = 'visible';
+  let fails = 0;
+  await new Promise((res) => {
+    const ink = new InkPad(canvas, {
+      color: '#3a86ff',
+      width: Math.max(4, 10 * U),
+      onStroke: () => {
+        const arcs = ink.strokes.map((s) => bbox([s.pts.map(([x, y]) => [x / U, y / U - 50])]));
+        if (arcs.some((a) => a.w < 25)) { ink.strokes = ink.strokes.filter((s, i) => arcs[i].w >= 25); ink.redraw(); return; }
+        if (arcs.length < ranges.length) return;
+        const used = new Set();
+        const ok = arcs.length === ranges.length && ranges.every(([a, b]) => {
+          const k = arcs.findIndex((r, i) => {
+            if (used.has(i)) return false;
+            const over = Math.min(r.x1, b) - Math.max(r.x0, a);
+            const outside = Math.max(0, a - 24 - r.x0) + Math.max(0, r.x1 - (b + 24));
+            return over >= (b - a) * 0.5 && outside <= r.w * 0.3 + 8;
+          });
+          if (k < 0) return false;
+          used.add(k);
+          return true;
+        });
+        if (ok) {
+          ink.enabled = false;
+          stage.classList.add('ok');
+          sfx.ok();
+          res();
+        } else {
+          ctx.mistakes++;
+          fails++;
+          sfx.no();
+          shake(stage);
+          setTimeout(() => ink.clear(), 450);
+          // Hilfe: gestrichelte Bögen zum Nachfahren
+          if (fails >= 1) gArcs.innerHTML = ranges.map(([a, b]) => `<path d="M${a} 245 Q${(a + b) / 2} ${245 + Math.min(110, (b - a) * 0.6)} ${b} 245" class="arc-hint"/>`).join('');
+        }
+      },
+    });
+    erase.onclick = () => { sfx.tap(); ink.clear(); };
+  });
+  ctx.say(w.word);
+  await wait(900);
+};
+
+export function roundDetektiv() {
+  const words = shuffle(detectiveWords()).slice(0, 4);
+  return {
+    id: 'detektiv',
+    title: 'Wörter-Detektiv',
+    icon: '🔎',
+    steps: words.map((w, i) => detectiveStep(w, i === 0)),
+    finish: (m) => bump('G:detektiv', m === 0),
+  };
+}
+
+// ---------------------------------------------------------------- Lesen: Wort -> Bild
+
+export function lesenWords() {
+  return wordBank(state.settings.letters).filter((w) => w.emoji);
+}
+
+export function roundLesen() {
+  const bank = lesenWords();
+  const easy = bank.filter((w) => w.lvl === 1);
+  const pool = shuffle(item('G:lesen').lvl < 1 && easy.length >= 4 ? easy : bank).slice(0, 6);
+  const steps = pool.map((w, i) => async (ctx) => {
+    const others = shuffle(bank.filter((o) => o.emoji !== w.emoji)).slice(0, 2);
+    const opts = shuffle([w, ...others]);
+    ctx.setPrompt(`<div class="p-task">📖 Lies das Wort. Welches Bild passt?</div>`);
+    if (i === 0) ctx.say('Lies das Wort und tippe das richtige Bild an!');
+    ctx.setRepeat(() => ctx.say('Lies das Wort und tippe das richtige Bild an!'));
+    ctx.main.innerHTML = `<div class="lesen"><div class="lesen-word">${textSVG(w.word, { em: 1 })}</div>
+      <div class="lesen-opts">${opts.map((o, k) => `<button class="pic" data-k="${k}">${o.emoji}</button>`).join('')}</div></div>`;
+    await new Promise((res) => {
+      ctx.main.querySelectorAll('.pic').forEach((b) => {
+        b.onclick = () => {
+          if (opts[b.dataset.k] === w) {
+            b.classList.add('hit');
+            sfx.ok();
+            ctx.say(w.word);
+            res();
+          } else {
+            ctx.mistakes++;
+            sfx.no();
+            shake(b);
+            b.classList.add('miss');
+          }
+        };
+      });
+    });
+    await wait(1000);
+  });
+  return { id: 'lesen', title: 'Lesen', icon: '📖', steps, finish: (m) => bump('G:lesen', m === 0) };
+}
+
+// ---------------------------------------------------------------- Mathe
+
+function dots(a, b, op) {
+  // Zehnerfeld-artige Punkte: plus = zwei Farben, minus = durchgestrichen
+  const n = op === '+' ? a + b : a;
+  let s = '<div class="dots">';
+  for (let i = 0; i < n; i++) {
+    const cls = op === '+' ? (i < a ? 'a' : 'b') : (i < a - b ? 'a' : 'x');
+    s += `<i class="${cls}"></i>${i % 5 === 4 && i < n - 1 ? '<b></b>' : ''}`;
+  }
+  return s + '</div>';
+}
+
+/** Eine Rechen- oder Zählaufgabe mit Antwortfeld. */
+const answerStep = ({ prompt, speak, answer, help }) => async (ctx) => {
+  ctx.setPrompt(prompt);
+  ctx.setRepeat(() => ctx.say(speak));
+  ctx.say(speak);
+  ctx.main.innerHTML = `<div class="calc">${help ? `<div class="calc-help">${help}</div>` : ''}<div class="calc-in"></div></div>`;
+  const host = ctx.main.querySelector('.calc-in');
+  let tries = 0;
+  await new Promise((res) => {
+    const input = createNumberInput(host, {
+      onSubmit: (v) => {
+        if (Number(v) === answer) {
+          sfx.ok();
+          host.classList.add('ok');
+          res();
+          return;
+        }
+        ctx.mistakes++;
+        tries++;
+        sfx.no();
+        shake(host);
+        if (tries >= 2) {
+          ctx.setPrompt(prompt + `<div class="p-solution">${textSVG(String(answer), { em: 1 })}</div>`);
+          ctx.say(`Die Lösung ist ${answer}.`);
+          setTimeout(res, 2200);
+        } else {
+          ctx.say('Schau nochmal genau!');
+          setTimeout(() => input.reset(), 500);
+        }
+      },
+    });
+  });
+  await wait(600);
+};
+
+export function roundCount() {
+  const max = Math.min(state.settings.mathMax, 12);
+  const lvl = item('G:count').lvl;
+  const top = lvl === 0 ? Math.min(6, max) : max;
+  const nums = shuffle(Array.from({ length: top }, (_, i) => i + 1)).slice(0, 6);
+  const steps = nums.map((n, i) => {
+    const thing = pick(COUNT_THINGS);
+    const rows = [];
+    for (let k = 0; k < n; k += 5) rows.push(`<span>${thing.repeat(Math.min(5, n - k))}</span>`);
+    return answerStep({
+      prompt: `<div class="p-things rows">${rows.join('')}</div>`,
+      speak: i === 0 ? 'Wie viele sind das? Schreib die Zahl und tippe auf das Hakerl!' : 'Wie viele sind das?',
+      answer: n,
+    });
+  });
+  return { id: 'count', title: 'Zählen', icon: '🍎', steps, finish: (m) => bump('G:count', m === 0) };
+}
+
+export function roundCalc(op) {
+  const key = 'G:' + op;
+  const lvl = item(key).lvl;
+  const max = Math.min(state.settings.mathMax, [5, 7, 10, 20][Math.min(lvl, 3)]);
+  const seen = new Set();
+  const steps = [];
+  let guard = 0;
+  while (steps.length < 6 && guard++ < 200) {
+    let a, b;
+    if (op === 'plus') {
+      a = 1 + Math.floor(Math.random() * (max - 1));
+      b = 1 + Math.floor(Math.random() * (max - a));
+      if (Math.random() < 0.5) [a, b] = [b, a];
+    } else {
+      a = 1 + Math.floor(Math.random() * max);
+      b = 1 + Math.floor(Math.random() * a);
+    }
+    if (Math.random() < 0.08) b = 0; // selten auch einmal mit null
+    if (seen.has(a + '|' + b) && guard < 100) continue;
+    seen.add(a + '|' + b);
+    const sign = op === 'plus' ? '+' : '-';
+    const answer = op === 'plus' ? a + b : a - b;
+    steps.push(answerStep({
+      prompt: `<div class="p-model">${textSVG(`${a} ${sign} ${b} =`, { em: 1, gap: 26 })}</div>`,
+      speak: `${a} ${op === 'plus' ? 'plus' : 'minus'} ${b}`,
+      answer,
+      help: Math.max(a, a + (op === 'plus' ? b : 0)) <= 20 ? dots(a, b, sign) : '',
+    }));
+  }
+  return { id: op, title: op === 'plus' ? 'Plus' : 'Minus', icon: op === 'plus' ? '➕' : '➖', steps, finish: (m) => bump(key, m === 0) };
+}
+
+export { syllabify };

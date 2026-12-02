@@ -1,0 +1,461 @@
+// Dino-Lernwelt: Startseite, Navigation, Rundenablauf, Belohnungen, Eltern-Bereich.
+import { state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS } from './store.js';
+import { say, hush, sfx, canSpeak } from './audio.js';
+import { textSVG, hasGlyph } from './glyphs.js';
+import { STICKERS, PRAISE, ALPHABET, syllables, syllabify, pick, shuffle } from './content.js';
+import { roundLetter, roundDigit, roundWords, roundSilben, roundDetektiv, roundLesen, roundCount, roundCalc, lesenWords } from './games.js';
+
+const app = document.getElementById('app');
+const fx = document.getElementById('fx');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const stars3 = (n) => `<span class="st">${'★'.repeat(n)}<i>${'★'.repeat(3 - n)}</i></span>`;
+
+let run = 0; // laufende Runde; wird erhöht, sobald man die Runde verlässt
+let session = null; // "Heute üben": Liste der noch offenen Runden
+
+// ---------------------------------------------------------------- Navigation
+
+const views = {};
+function go(view, arg, push = true) {
+  run++;
+  hush();
+  if (push) history.pushState({ view }, '', '#' + view);
+  window.scrollTo(0, 0);
+  document.body.classList.toggle('in-game', view === 'play');
+  (views[view] || views.home)(arg);
+}
+window.addEventListener('popstate', () => {
+  const v = location.hash.slice(1);
+  go(['letters', 'digits', 'lists', 'album', 'parents'].includes(v) ? v : 'home', null, false);
+});
+
+function confetti(chars = ['⭐', '🎉', '✨', '🎈']) {
+  for (let i = 0; i < 28; i++) {
+    const s = document.createElement('span');
+    s.className = 'confetti';
+    s.textContent = pick(chars);
+    s.style.left = Math.random() * 100 + 'vw';
+    s.style.animationDelay = Math.random() * 0.6 + 's';
+    s.style.fontSize = 22 + Math.random() * 26 + 'px';
+    fx.appendChild(s);
+    setTimeout(() => s.remove(), 3200);
+  }
+}
+
+// ---------------------------------------------------------------- Auswahl der Übungen
+
+const todayKey = () => dateStr();
+
+function upcomingList() {
+  const t = todayKey();
+  return state.lists.filter((l) => l.words.length && l.date && l.date >= t).sort((a, b) => a.date.localeCompare(b.date))[0] || null;
+}
+
+function listLevel(l) {
+  return l.words.reduce((a, w) => a + item('W:' + plain(w)).lvl, 0) / Math.max(1, l.words.length);
+}
+
+function pickList() {
+  const lists = state.lists.filter((l) => l.words.length);
+  return upcomingList() || [...lists].sort((a, b) => listLevel(a) - listLevel(b))[0] || null;
+}
+
+const weakest = (keys, prefix) => [...keys].sort((a, b) => {
+  const A = item(prefix + a), B = item(prefix + b);
+  return A.lvl - B.lvl || A.last - B.last;
+})[0];
+
+function freeGames() {
+  const g = [];
+  if (syllables(state.settings.letters).length >= 8) g.push(['silben', roundSilben]);
+  if (state.lists.some((l) => l.words.length)) g.push(['detektiv', roundDetektiv]);
+  if (lesenWords().length >= 3) g.push(['lesen', roundLesen]);
+  g.push(['count', roundCount], ['plus', () => roundCalc('plus')], ['minus', () => roundCalc('minus')]);
+  g.push(['digits', () => roundDigit(weakest([...'1234567890'], 'D:'))]);
+  return g;
+}
+
+function dailyPlan() {
+  const n = Math.max(1, state.settings.goal - day().rounds);
+  const plan = [];
+  const list = pickList();
+  if (list) plan.push(() => roundWords(list));
+  if (state.settings.letters.length) plan.push(() => roundLetter(weakest(state.settings.letters, 'L:')));
+  const rest = shuffle(freeGames()).sort((a, b) => (state.played[a[0]] || 0) - (state.played[b[0]] || 0));
+  let k = 0;
+  while (plan.length < n) plan.push(rest[k++ % rest.length][1]);
+  return plan.slice(0, n);
+}
+
+function start(makeRound, keepSession = false) {
+  if (!keepSession) session = null;
+  go('play', makeRound());
+}
+
+// ---------------------------------------------------------------- Startseite
+
+function greeting() {
+  const name = state.name ? ` ${state.name}` : '';
+  const d = day();
+  const up = upcomingList();
+  if (d.rounds >= state.settings.goal) return `Tagesziel geschafft${name ? ',' + name : ''}! Du bist spitze!`;
+  if (up) {
+    const days = Math.round((new Date(up.date) - new Date(todayKey())) / 86400000);
+    const when = days === 0 ? 'Heute' : days === 1 ? 'Morgen' : `In ${days} Tagen`;
+    if (days <= 4) return `${when} ist Ansage! Üben wir die Wörter?`;
+  }
+  return d.rounds ? `Weiter geht's${name}!` : `Hallo${name}! Üben wir heute?`;
+}
+
+views.home = () => {
+  if (!state.name && !state.setupDone) return views.setup();
+  const s = state.settings;
+  const d = day();
+  const left = Math.max(0, s.goal - d.rounds);
+  const hello = greeting();
+  const next = STICKERS[state.stickers.length];
+  const lettersLvl = s.letters.reduce((a, l) => a + item('L:' + l).lvl, 0);
+  const tile = (id, icon, label, sub, color) => `<button class="tile" data-go="${id}" style="--c:${color}"><span class="ti">${icon}</span><b>${label}</b><small>${sub}</small></button>`;
+  const free = Object.fromEntries(freeGames());
+  app.innerHTML = `
+  <div class="home">
+    <header class="top">
+      <button class="dino" id="dino" aria-label="Dino">🦖</button>
+      <div class="bubble" id="bubble">${esc(hello)}</div>
+      <div class="chips">
+        <span class="chip" title="Tage in Folge">🔥 ${streak()}</span>
+        <span class="chip" title="Sterne">⭐ ${state.stars}</span>
+        <button class="chip gear" id="gear" aria-label="Eltern">⚙️</button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <button class="today" id="today">
+        <span class="play">▶</span>
+        <span class="today-t"><b>${left ? 'Heute üben' : 'Noch eine Runde'}</b>
+          <span class="goal">${Array.from({ length: s.goal }, (_, i) => `<i class="${i < d.rounds ? 'on' : ''}"></i>`).join('')}</span></span>
+      </button>
+      <div class="side">
+        <div class="week">${week().map((w) => `<div class="wd ${w.today ? 'today' : ''} ${w.done ? 'done' : ''}"><span>${w.name}</span><em>${w.done ? '😊' : w.today ? '🙂' : w.future ? '' : '·'}</em></div>`).join('')}</div>
+        <button class="eggcard" id="album">
+          <span class="egg">${next ? '🥚' : '🏆'}</span>
+          <span class="eggt"><b>Sticker-Album</b>
+            <span class="eggbar"><i style="width:${next ? Math.min(100, (state.egg / EGG_COST) * 100) : 100}%"></i></span>
+            <small>${state.stickers.length} von ${STICKERS.length} gesammelt</small></span>
+        </button>
+      </div>
+    </section>
+
+    <h2>Deutsch</h2>
+    <div class="tiles">
+      ${tile('letters', '✏️', 'Buchstaben', `${lettersLvl} / ${s.letters.length * 3} ★`, '#ff6b6b')}
+      ${tile('lists', '📝', 'Lernwörter', 'Ansage üben', '#f59f00')}
+      ${free.silben ? tile('silben', '🎈', 'Silben', 'hören & finden', '#3a86ff') : ''}
+      ${free.detektiv ? tile('detektiv', '🔎', 'Detektiv', 'Selbstlaute & Bögen', '#8338ec') : ''}
+      ${free.lesen ? tile('lesen', '📖', 'Lesen', 'Wort & Bild', '#2a9d8f') : ''}
+    </div>
+    <h2>Mathe</h2>
+    <div class="tiles">
+      ${tile('digits', '🔢', 'Ziffern', 'schreiben', '#e76f51')}
+      ${tile('count', '🍎', 'Zählen', 'wie viele?', '#43aa8b')}
+      ${tile('plus', '➕', 'Plus', `bis ${s.mathMax}`, '#4d7cfe')}
+      ${tile('minus', '➖', 'Minus', `bis ${s.mathMax}`, '#b5179e')}
+    </div>
+  </div>`;
+
+  app.querySelector('#dino').onclick = () => { sfx.tap(); say(hello); };
+  app.querySelector('#today').onclick = () => {
+    sfx.tap();
+    session = dailyPlan();
+    start(session.shift(), true);
+  };
+  app.querySelector('#album').onclick = () => go('album');
+  app.querySelectorAll('.tile').forEach((b) => {
+    b.onclick = () => {
+      sfx.tap();
+      const id = b.dataset.go;
+      if (['letters', 'lists', 'digits'].includes(id)) return go(id);
+      start(free[id]);
+    };
+  });
+
+  // Eltern-Bereich: Zahnrad 1,5 Sekunden gedrückt halten
+  const gear = app.querySelector('#gear');
+  let t = 0;
+  const cancel = () => { clearTimeout(t); gear.classList.remove('hold'); };
+  gear.onpointerdown = () => {
+    gear.classList.add('hold');
+    t = setTimeout(() => { cancel(); go('parents'); }, 1500);
+  };
+  gear.onpointerup = gear.onpointerleave = gear.onpointercancel = () => {
+    if (gear.classList.contains('hold')) {
+      const b = app.querySelector('#bubble');
+      if (b) b.textContent = 'Für Eltern: Zahnrad gedrückt halten.';
+    }
+    cancel();
+  };
+  gear.oncontextmenu = (e) => e.preventDefault();
+};
+
+views.setup = () => {
+  app.innerHTML = `
+  <div class="setup">
+    <div class="setup-card">
+      <div class="big-dino">🦖</div>
+      <h1>Willkommen in der Dino-Lernwelt!</h1>
+      <p>Wie heißt du?</p>
+      <input id="name" type="text" maxlength="20" autocomplete="off" placeholder="Dein Name">
+      <button class="btn go wide" id="ok">Los geht's!</button>
+      <p class="hint">Der Name bleibt nur auf diesem Gerät gespeichert.</p>
+    </div>
+  </div>`;
+  app.querySelector('#ok').onclick = () => {
+    state.name = app.querySelector('#name').value.trim();
+    state.setupDone = true;
+    save();
+    say(`Hallo ${state.name}! Schön, dass du da bist!`);
+    go('home', null, false);
+  };
+};
+
+// ---------------------------------------------------------------- Auswahlseiten
+
+function page(title, body) {
+  return `<div class="page"><header class="bar"><button class="back" id="back" aria-label="Zurück">←</button><h1>${title}</h1></header>${body}</div>`;
+}
+const bindBack = () => { app.querySelector('#back').onclick = () => go('home'); };
+
+views.letters = () => {
+  app.innerHTML = page('Buchstaben', `<div class="grid">${state.settings.letters.map((L) => `
+    <button class="card letter" data-l="${L}">${textSVG(L + L.toLowerCase(), { em: 1 })}${stars3(item('L:' + L).lvl)}</button>`).join('')}</div>
+    <p class="legend">★ nachspuren · ★★ abschreiben · ★★★ auswendig</p>`);
+  bindBack();
+  app.querySelectorAll('.letter').forEach((b) => { b.onclick = () => { sfx.tap(); start(() => roundLetter(b.dataset.l)); }; });
+};
+
+views.digits = () => {
+  app.innerHTML = page('Ziffern', `<div class="grid">${[...'1234567890'].map((d) => `
+    <button class="card letter" data-d="${d}">${textSVG(d, { em: 1 })}${stars3(item('D:' + d).lvl)}</button>`).join('')}</div>
+    <p class="legend">★ nachspuren · ★★ abschreiben · ★★★ auswendig</p>`);
+  bindBack();
+  app.querySelectorAll('.letter').forEach((b) => { b.onclick = () => { sfx.tap(); start(() => roundDigit(b.dataset.d)); }; });
+};
+
+const niceDate = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso + 'T12:00:00');
+  return `${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][d.getDay()]}, ${d.getDate()}.${d.getMonth() + 1}.`;
+};
+
+views.lists = () => {
+  const up = upcomingList();
+  const lists = [...state.lists].filter((l) => l.words.length).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  app.innerHTML = page('Lernwörter', lists.length ? `<div class="lists">${lists.map((l) => `
+    <button class="card list ${up && up.id === l.id ? 'next' : ''}" data-id="${l.id}">
+      <div class="list-h"><b>${esc(l.title)}</b><span>${up && up.id === l.id ? '📅 ' : ''}${niceDate(l.date)}</span></div>
+      <div class="list-w">${l.words.map((w) => `<span class="lw">${textSVG(plain(w), { em: 1, sw: 16 })}${stars3(item('W:' + plain(w)).lvl)}</span>`).join('')}</div>
+    </button>`).join('')}</div><p class="legend">★ nachspuren · ★★ abschreiben · ★★★ Ansage</p>`
+    : '<p class="legend">Noch keine Lernwörter. Im Eltern-Bereich (Zahnrad) können Listen angelegt werden.</p>');
+  bindBack();
+  app.querySelectorAll('.list').forEach((b) => {
+    b.onclick = () => { sfx.tap(); start(() => roundWords(state.lists.find((l) => l.id === b.dataset.id))); };
+  });
+};
+
+views.album = () => {
+  const have = state.stickers.length;
+  app.innerHTML = page('Sticker-Album', `
+    <p class="legend">Für ${EGG_COST} Sterne schlüpft ein neuer Sticker. Noch ${Math.max(0, EGG_COST - state.egg)} ⭐ bis zum nächsten!</p>
+    <div class="album">${STICKERS.map(([e, n], i) => i < have
+    ? `<button class="stk got" data-n="${esc(n)}"><span>${e}</span><small>${esc(n)}</small></button>`
+    : `<div class="stk ${i === have ? 'next' : ''}"><span>${i === have ? '🥚' : '❔'}</span><small>${i === have ? `${state.egg} / ${EGG_COST} ⭐` : ''}</small></div>`).join('')}</div>`);
+  bindBack();
+  app.querySelectorAll('.stk.got').forEach((b) => { b.onclick = () => { sfx.tap(); say(b.dataset.n); }; });
+};
+
+// ---------------------------------------------------------------- Runde spielen
+
+views.play = async (round) => {
+  const my = run;
+  app.innerHTML = `
+  <div class="game">
+    <header class="gbar">
+      <button class="back" id="quit" aria-label="Beenden">✕</button>
+      <div class="gtitle">${round.icon} ${esc(round.title)}</div>
+      <div class="prog">${round.steps.map(() => '<i></i>').join('')}</div>
+      <button class="speak" id="speak" aria-label="Nochmal hören">🔊</button>
+    </header>
+    <div class="gprompt" id="prompt"></div>
+    <main class="gmain" id="main"></main>
+  </div>`;
+  const main = app.querySelector('#main');
+  const prompt = app.querySelector('#prompt');
+  const dots = [...app.querySelectorAll('.prog i')];
+  let repeat = () => {};
+  app.querySelector('#quit').onclick = () => go('home');
+  app.querySelector('#speak').onclick = () => repeat();
+  const ctx = {
+    main,
+    mistakes: 0,
+    setPrompt: (html) => { prompt.innerHTML = html; },
+    setRepeat: (fn) => { repeat = fn; },
+    say: (t, o) => { if (my === run) say(t, o); },
+  };
+  // Erst zeichnen lassen, damit die Schreibfläche ihre Größe kennt
+  await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 120); });
+  for (let i = 0; i < round.steps.length; i++) {
+    if (my !== run) return;
+    dots.forEach((d, k) => { d.className = k < i ? 'done' : k === i ? 'cur' : ''; });
+    main.innerHTML = '';
+    prompt.innerHTML = '';
+    await round.steps[i](ctx);
+    if (my !== run) return;
+  }
+  round.finish(ctx.mistakes);
+  const stars = ctx.mistakes === 0 ? 3 : ctx.mistakes <= 2 ? 2 : 1;
+  showResult(round, finishRound(round.id.split(':')[0], stars));
+};
+
+function showResult(round, res) {
+  run++;
+  hush();
+  const more = session && session.length;
+  const stk = res.sticker !== null ? STICKERS[res.sticker] : null;
+  const praise = pick(PRAISE);
+  app.innerHTML = `
+  <div class="result">
+    <div class="res-card">
+      <div class="res-dino">🦖</div>
+      <h1>${praise}</h1>
+      <div class="res-stars">${[0, 1, 2].map((i) => `<span class="${i < res.stars ? 'on' : ''}" style="animation-delay:${0.25 + i * 0.3}s">★</span>`).join('')}</div>
+      ${res.goalHit ? `<div class="res-goal">😊 Tagesziel geschafft! +${GOAL_BONUS} ⭐</div>` : ''}
+      ${stk ? `<div class="res-stk"><div class="hatch"><span class="h-egg">🥚</span><span class="h-new">${stk[0]}</span></div><b>Neuer Sticker: ${esc(stk[1])}!</b></div>`
+    : `<div class="res-egg"><span>🥚</span><span class="eggbar"><i style="width:${Math.min(100, (state.egg / EGG_COST) * 100)}%"></i></span><small>noch ${Math.max(0, EGG_COST - state.egg)} ⭐</small></div>`}
+      <div class="res-btns">
+        ${more ? '<button class="btn go wide" id="next">Weiter ▶</button>' : '<button class="btn go wide" id="home">Fertig 🏠</button>'}
+        ${more ? '<button class="btn ghost" id="home">🏠</button>' : '<button class="btn ghost" id="again">Noch eine Runde ↻</button>'}
+      </div>
+    </div>
+  </div>`;
+  sfx.star();
+  setTimeout(() => {
+    if (stk || res.goalHit) { sfx.fanfare(); confetti(stk ? [stk[0], '⭐', '🎉'] : undefined); }
+    say(stk ? `${praise} Ein neuer Sticker: ${stk[1]}!` : res.goalHit ? `${praise} Tagesziel geschafft!` : praise);
+  }, 900);
+  const on = (id, fn) => { const b = app.querySelector('#' + id); if (b) b.onclick = () => { sfx.tap(); fn(); }; };
+  on('next', () => start(session.shift(), true));
+  on('home', () => go('home'));
+  on('again', () => { const g = freeGames(); start(pick(g)[1]); });
+}
+
+// ---------------------------------------------------------------- Eltern-Bereich
+
+function parseWords(text) {
+  return text.split(/[\s,;]+/).map((w) => w.trim()).filter((w) => /^[A-Za-zÄÖÜäöüß-]+$/.test(w) && [...w.replace(/-/g, '')].every(hasGlyph))
+    .map((w) => (w.includes('-') ? w : syllabify(w).join('-')));
+}
+
+views.parents = () => {
+  const s = state.settings;
+  const opt = (v, cur, label) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
+  const days = Object.entries(state.days).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 14);
+  app.innerHTML = page('Eltern-Bereich', `
+  <div class="parents">
+    <section><h2>Kind</h2>
+      <label>Name <input id="p-name" type="text" maxlength="20" value="${esc(state.name)}"></label>
+      <label>Tagesziel (Runden pro Tag) <select id="p-goal">${[2, 3, 4, 5].map((n) => opt(n, s.goal, n)).join('')}</select></label>
+    </section>
+
+    <section><h2>Gelernte Buchstaben</h2>
+      <p class="hint">Neue Buchstaben aus der Schule hier antippen. Silben, Lese- und Detektiv-Wörter passen sich automatisch an.</p>
+      <div class="chipsel">${ALPHABET.map((L) => `<button class="lchip ${s.letters.includes(L) ? 'on' : ''}" data-l="${L}">${L}</button>`).join('')}</div>
+    </section>
+
+    <section><h2>Lernwörter (Ansagen)</h2>
+      <p class="hint">Wörter mit Leerzeichen trennen. Silben werden automatisch getrennt und können mit Bindestrich korrigiert werden (z. B. Wa-le).</p>
+      <div id="p-lists">${state.lists.map((l) => `
+        <div class="pl" data-id="${l.id}">
+          <input class="pl-t" type="text" value="${esc(l.title)}" placeholder="Titel">
+          <input class="pl-d" type="date" value="${esc(l.date || '')}">
+          <button class="btn ghost pl-x" aria-label="Liste löschen">🗑️</button>
+          <input class="pl-w" type="text" value="${esc(l.words.join(' '))}" placeholder="Wörter" autocapitalize="off" autocomplete="off" spellcheck="false">
+        </div>`).join('')}</div>
+      <button class="btn ghost" id="p-add">＋ Neue Liste</button>
+    </section>
+
+    <section><h2>Mathe</h2>
+      <label>Zahlenraum bis <select id="p-max">${[5, 6, 8, 10, 20].map((n) => opt(n, s.mathMax, n)).join('')}</select></label>
+      <label>Antworten eingeben mit <select id="p-in">${opt('pen', s.mathInput, 'Stift (Handschrift)')}${opt('keys', s.mathInput, 'Tasten')}</select></label>
+    </section>
+
+    <section><h2>Stift & Ton</h2>
+      <label>Schrift-Prüfung <select id="p-strict">${opt(0, s.strict, 'locker')}${opt(1, s.strict, 'normal')}${opt(2, s.strict, 'genau')}</select></label>
+      <label class="chk"><input id="p-pen" type="checkbox" ${s.penOnly ? 'checked' : ''}> Nur der Stift schreibt (Handballen wird ignoriert, sobald ein Stift erkannt wurde)</label>
+      <label class="chk"><input id="p-voice" type="checkbox" ${s.voice ? 'checked' : ''}> Sprachausgabe (Anweisungen und Ansage vorlesen)</label>
+      <label class="chk"><input id="p-sound" type="checkbox" ${s.sound ? 'checked' : ''}> Töne</label>
+      <button class="btn ghost" id="p-test">🔊 Sprachausgabe testen</button>
+      <p class="hint" id="p-voiceinfo">${'speechSynthesis' in window ? '' : 'Dieses Gerät bietet keine Sprachausgabe im Browser. Die Silben-Übung zeigt dann die Silbe an, statt sie vorzulesen.'}</p>
+    </section>
+
+    <section><h2>Fortschritt</h2>
+      <p>⭐ ${state.stars} Sterne · 🔥 ${streak()} Tage in Folge · ${state.stickers.length} Sticker</p>
+      <table class="days">${days.map(([k, d]) => `<tr><td>${niceDate(k)}</td><td>${d.rounds} Runden</td><td>${d.stars} ⭐</td><td>${d.rounds >= s.goal ? '😊' : ''}</td></tr>`).join('') || '<tr><td>Noch keine Übungen.</td></tr>'}</table>
+      <button class="btn ghost danger" id="p-reset">Fortschritt zurücksetzen</button>
+    </section>
+  </div>`);
+  bindBack();
+  const $ = (q) => app.querySelector(q);
+  const set = (q, ev, fn) => $(q).addEventListener(ev, (e) => { fn(e.target); save(); });
+  set('#p-name', 'change', (t) => { state.name = t.value.trim(); state.setupDone = true; });
+  set('#p-goal', 'change', (t) => { s.goal = Number(t.value); });
+  set('#p-max', 'change', (t) => { s.mathMax = Number(t.value); });
+  set('#p-in', 'change', (t) => { s.mathInput = t.value; });
+  set('#p-strict', 'change', (t) => { s.strict = Number(t.value); });
+  set('#p-pen', 'change', (t) => { s.penOnly = t.checked; });
+  set('#p-voice', 'change', (t) => { s.voice = t.checked; });
+  set('#p-sound', 'change', (t) => { s.sound = t.checked; });
+  $('#p-test').onclick = () => {
+    say('Hallo! Ich bin der Lern-Dino. Ansage: Lama.');
+    if (!canSpeak()) $('#p-voiceinfo').textContent = 'Sprachausgabe ist ausgeschaltet oder nicht verfügbar.';
+  };
+  app.querySelectorAll('.lchip').forEach((b) => {
+    b.onclick = () => {
+      const L = b.dataset.l;
+      s.letters = s.letters.includes(L) ? s.letters.filter((x) => x !== L) : [...s.letters, L];
+      b.classList.toggle('on');
+      save();
+    };
+  });
+  app.querySelectorAll('.pl').forEach((row) => {
+    const l = state.lists.find((x) => x.id === row.dataset.id);
+    row.querySelector('.pl-t').onchange = (e) => { l.title = e.target.value.trim() || 'Lernwörter'; save(); };
+    row.querySelector('.pl-d').onchange = (e) => { l.date = e.target.value; save(); };
+    row.querySelector('.pl-w').onchange = (e) => { l.words = parseWords(e.target.value); e.target.value = l.words.join(' '); save(); };
+    row.querySelector('.pl-x').onclick = () => {
+      if (!confirm(`Liste „${l.title}" löschen?`)) return;
+      state.lists = state.lists.filter((x) => x !== l);
+      save();
+      views.parents();
+    };
+  });
+  $('#p-add').onclick = () => {
+    state.lists.push({ id: 'l' + Date.now().toString(36), title: `${state.lists.length + 1}. Ansage`, date: '', words: [] });
+    save();
+    views.parents();
+  };
+  $('#p-reset').onclick = () => {
+    if (!confirm('Wirklich alle Sterne, Sticker und Lernstände löschen?')) return;
+    resetProgress();
+    views.parents();
+  };
+};
+
+// ---------------------------------------------------------------- Start
+
+document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
+// (lokal beim Entwickeln kein Service Worker, damit Änderungen sofort sichtbar sind)
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+history.replaceState({ view: 'home' }, '', '#home');
+go('home', null, false);
