@@ -6,10 +6,10 @@ import { InkPad } from './ink.js';
 import { bbox } from './recog.js';
 import { state, item, bump, plain } from './store.js';
 import { sfx, canSpeak } from './audio.js';
-import { ANLAUT, RAINBOW, COUNT_THINGS, wordBank, syllables, syllabify, isVowel, cap, pick, shuffle } from './content.js';
+import { forms, ANLAUT, RAINBOW, COUNT_THINGS, wordBank, syllables, syllabify, isVowel, cap, pick, shuffle } from './content.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const letterCands = () => state.settings.letters.flatMap((l) => [l, l.toLowerCase()]);
+const letterCands = () => [...new Set(state.settings.letters.flatMap((id) => (id === 'ß' ? ['ß'] : [...id.toUpperCase(), ...id.toLowerCase()])))];
 const DIGITS = [...'0123456789'];
 
 function shake(el) {
@@ -47,36 +47,44 @@ const model = (text) => `<div class="p-model">${textSVG(text, { em: 1 })}</div>`
 export function roundLetter(L) {
   const key = 'L:' + L;
   const lvl = item(key).lvl;
-  const l = L.toLowerCase();
+  const f = forms(L); // z. B. ['M','m'], ['Eu','eu'], ['ß']
+  const up = f[0];
+  const low = f[f.length - 1];
+  const single = L.length === 1 && f.length === 2; // einfacher Buchstabe mit groß und klein
   const an = ANLAUT[L] || [];
   const pic = (i) => an.length ? an[i % an.length] : ['', ''];
   const head = (i) => `${big(pic(i)[1])}<div class="p-word">${pic(i)[0]}</div>`;
   const steps = [];
   if (lvl === 0) {
-    const s1 = `${pic(0)[0]}. Schau zu und fahr den Buchstaben nach!`;
-    steps.push(traceStep(L, { color: RAINBOW[0], demo: true, prompt: head(0), speak: s1 }));
-    steps.push(traceStep(L, { color: RAINBOW[3], prompt: head(0), speak: 'Und noch einmal in Blau!' }));
-    steps.push(traceStep(l, { color: RAINBOW[2], demo: true, prompt: head(1), speak: 'Jetzt der kleine Buchstabe.' }));
-    steps.push(traceStep(l, { color: RAINBOW[4], prompt: head(1), speak: 'Noch einmal!' }));
-    steps.push(traceStep(L + l, { color: RAINBOW[1], prompt: head(2), speak: 'Jetzt beide zusammen.' }));
-  } else if (lvl === 1) {
+    steps.push(traceStep(up, { color: RAINBOW[0], demo: true, prompt: head(0), speak: `${pic(0)[0]}. Schau zu und fahr nach!` }));
+    steps.push(traceStep(up, { color: RAINBOW[3], prompt: head(0), speak: 'Und noch einmal in Blau!' }));
+    if (f.length > 1) {
+      steps.push(traceStep(low, { color: RAINBOW[2], demo: true, prompt: head(1), speak: 'Jetzt klein.' }));
+      steps.push(traceStep(low, { color: RAINBOW[4], prompt: head(1), speak: 'Noch einmal!' }));
+      steps.push(traceStep(f.join(single ? '' : ' '), { color: RAINBOW[1], prompt: head(2), speak: 'Jetzt beide zusammen.' }));
+    } else {
+      steps.push(traceStep(up, { color: RAINBOW[2], prompt: head(1), speak: 'Und in Grün!' }));
+    }
+  } else if (lvl === 1 || !single) {
+    // Abschreiben. Lautverbindungen (Eu, Ch, ie ...) und ß bleiben beim Abschreiben mit Vorlage.
     for (let i = 0; i < 3; i++) {
-      steps.push(boxStep(L + l, {
-        prompt: head(i) + model(L + l),
-        speak: i === 0 ? 'Schreib den großen und den kleinen Buchstaben ab. Dann tippe auf das Hakerl.' : 'Und noch einmal!',
+      const text = single ? up + low : f[i % f.length];
+      steps.push(boxStep(text, {
+        prompt: head(i) + model(text),
+        speak: i === 0 ? 'Schreib es ab. Dann tippe auf das Hakerl.' : 'Und noch einmal!',
         cands: letterCands(),
       }));
     }
   } else {
     for (let i = 0; i < 3; i++) {
-      steps.push(boxStep(L + l, {
+      steps.push(boxStep(up + low, {
         prompt: head(i),
         speak: `Womit fängt ${pic(i)[0]} an? Schreib den großen und den kleinen Buchstaben!`,
         cands: letterCands(),
       }));
     }
   }
-  return { id: 'letters', title: L + l, icon: '✏️', steps, finish: (m) => bump(key, m === 0) };
+  return { id: 'letters', title: f.join(' '), icon: '✏️', steps, finish: (m) => bump(key, m === 0) };
 }
 
 // ---------------------------------------------------------------- Ziffern

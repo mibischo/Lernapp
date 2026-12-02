@@ -265,7 +265,7 @@ svg.gt { display: inline-block; vertical-align: middle; width: auto; }
 .parents .chk input { width: 26px; height: 26px; }
 .parents .btn { font-size: 18px; min-height: 48px; border: 2px solid var(--line); box-shadow: none; }
 .chipsel { display: flex; flex-wrap: wrap; gap: 8px; }
-.lchip { width: 54px; height: 54px; border-radius: 14px; border: 2px solid var(--line); font-size: 22px; font-weight: 800; background: #fff; color: #8390b3; }
+.lchip { min-width: 54px; padding: 0 10px; height: 54px; border-radius: 14px; border: 2px solid var(--line); font-size: 22px; font-weight: 800; background: #fff; color: #8390b3; }
 .lchip.on { background: var(--pri); border-color: var(--pri); color: #fff; }
 #p-lists { display: flex; flex-direction: column; gap: 12px; width: 100%; }
 .pl { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; width: 100%; padding-bottom: 12px; border-bottom: 2px dashed var(--line); }

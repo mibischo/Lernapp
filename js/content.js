@@ -33,9 +33,44 @@ export const ANLAUT = {
   Ä: [['Äpfel', '🍏']],
   Ö: [['Öl', '🛢️']],
   Ü: [['Überraschung', '🎁']],
+  ß: [['Fuß', '🦶'], ['groß', '🦒']],
+  Au: [['Auto', '🚗'], ['Auge', '👁️']],
+  Ei: [['Ei', '🥚'], ['Eis', '🍦']],
+  Eu: [['Euro', '💶'], ['Eule', '🦉']],
+  Äu: [['Bäume', '🌳'], ['Mäuse', '🐭']],
+  Ie: [['Biene', '🐝'], ['Ziege', '🐐']],
+  Ch: [['Buch', '📕'], ['Milch', '🥛']],
+  Sch: [['Schule', '🏫'], ['Schiff', '🚢']],
+  St: [['Stern', '⭐'], ['Stift', '✏️']],
+  Sp: [['Spinne', '🕷️'], ['Spiegel', '🪞']],
+  Qu: [['Quak', '🐸']],
+  Pf: [['Pfeil', '🏹'], ['Pferd', '🐎']],
 };
 
-export const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ'];
+export const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜß'];
+/** Lautverbindungen, die wie ein eigener "Buchstabe" gelernt werden. */
+export const GRAPHEMES = ['Au', 'Ei', 'Eu', 'Äu', 'Ie', 'Ch', 'Sch', 'St', 'Sp', 'Qu', 'Pf'];
+
+/** Schreibformen eines Lern-Elements: ['M','m'], ['Eu','eu'], ['ie'], ['ß'] */
+export function forms(id) {
+  if (id === 'ß') return ['ß'];
+  if (id === 'Ie') return ['ie'];
+  return [id, id.toLowerCase()];
+}
+
+/** Welche Lautverbindungen stecken in einem Wort? */
+function graphemesIn(word) {
+  let w = word.toLowerCase();
+  const out = [];
+  const take = (re, id) => {
+    if (!re.test(w)) return;
+    out.push(id);
+    w = w.replace(new RegExp(re.source, 'g'), '_');
+  };
+  take(/sch/, 'Sch'); take(/ch/, 'Ch'); take(/äu/, 'Äu'); take(/eu/, 'Eu'); take(/au/, 'Au'); take(/ei|ai/, 'Ei');
+  take(/ie/, 'Ie'); take(/qu/, 'Qu'); take(/pf/, 'Pf'); take(/^st/, 'St'); take(/^sp/, 'Sp');
+  return out;
+}
 
 /** Wortschatz: [Wort mit Silbentrennung, Bild, Stufe]. Es werden nur Wörter aus gelernten Buchstaben verwendet. */
 const BANK = [
@@ -58,9 +93,27 @@ const BANK = [
   ['Frosch', '🐸', 2], ['Bie-ne', '🐝', 2], ['Kä-fer', '🐞', 2], ['Rad', '🚲', 2], ['Zahn', '🦷', 2], ['Herz', '❤️', 2],
   ['Feu-er', '🔥', 2], ['Dra-che', '🐉', 2], ['Ze-bra', '🦓', 2], ['Del-fin', '🐬', 2], ['Ok-to-pus', '🐙', 2],
   ['E-le-fant', '🐘', 2], ['Gi-raf-fe', '🦒', 2], ['Pin-gu-in', '🐧', 2], ['Kro-ko-dil', '🐊', 2],
+  // Wörter passend zu den späteren Kapiteln des Buchstabenbuchs
+  ['Gar-ten', '🏡', 2], ['gut', '👍', 2], ['Ju-ni', '', 1], ['Ja-cke', '🧥', 2], ['Jo-jo', '🪀', 1], ['Eu-ro', '💶', 2],
+  ['heu-te', '', 2], ['neu', '', 2], ['Wo-che', '', 2], ['Dach', '', 2], ['Teich', '', 2], ['Tuch', '', 2], ['Ku-chen', '🍰', 2],
+  ['Kir-che', '⛪', 2], ['Tür', '🚪', 2], ['grün', '🟢', 2], ['Müt-ze', '🧢', 2], ['Wür-fel', '🎲', 2], ['Schlüs-sel', '🔑', 2],
+  ['Tau-cher', '🤿', 2], ['Öl', '🛢️', 2], ['Mö-we', '', 1], ['Bru-der', '', 2], ['blau', '🔵', 2], ['Brief', '✉️', 2],
+  ['Äs-te', '', 2], ['Plä-ne', '', 1], ['Häu-ser', '🏘️', 2], ['Bäu-me', '🌳', 2], ['Mäu-se', '', 2], ['Zaun', '', 2],
+  ['Stern', '⭐', 2], ['Ster-ne', '', 2], ['Stu-fen', '', 2], ['Stem-pel', '', 2], ['Stif-te', '✏️', 2], ['Storch', '', 2],
+  ['Spin-ne', '🕷️', 2], ['Spie-gel', '🪞', 2], ['Sprit-ze', '💉', 2], ['Spa-ten', '', 2], ['Tie-re', '🐾', 2],
+  ['Wie-se', '', 2], ['Rie-se', '', 2], ['Zie-ge', '🐐', 2], ['Flie-ge', '🪰', 2], ['Quel-le', '', 2], ['Qua-drat', '🟦', 2],
+  ['Va-ter', '', 1], ['Vo-gel', '🐦', 1], ['Va-se', '🏺', 1], ['Vul-kan', '🌋', 2], ['vier', '4️⃣', 2], ['Clown', '🤡', 2],
+  ['Com-pu-ter', '💻', 2], ['Pfeil', '🏹', 2], ['Pferd', '🐎', 2], ['Topf', '🍲', 2], ['Kopf', '', 2], ['Zopf', '', 2],
+  ['Fuß', '🦶', 2], ['groß', '', 2], ['Grü-ße', '', 2], ['Spaß', '', 2], ['He-xe', '🧙', 1], ['Ta-xi', '🚕', 1], ['Axt', '🪓', 2],
+  ['Bo-xer', '🥊', 1], ['Po-ny', '🐴', 1], ['Ba-by', '👶', 1], ['Ted-dy', '🧸', 2], ['Py-ra-mi-de', '', 1],
 ];
 
-const usable = (word, letters) => [...word.replace(/-/g, '').toUpperCase()].every((c) => letters.includes(c));
+function usable(word, letters) {
+  const w = word.replace(/-/g, '');
+  const known = new Set(letters.flatMap((id) => [...id.toUpperCase()]));
+  if (letters.includes('ß')) known.add('ß');
+  return [...w].every((c) => known.has(c === 'ß' ? 'ß' : c.toUpperCase())) && graphemesIn(w).every((g) => letters.includes(g));
+}
 
 /** Wörter, die das Kind schon lesen kann: {syl:[...], word, emoji, lvl} */
 export function wordBank(letters) {

@@ -2,7 +2,7 @@
 import { state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS } from './store.js';
 import { say, hush, sfx, canSpeak } from './audio.js';
 import { textSVG, hasGlyph } from './glyphs.js';
-import { STICKERS, PRAISE, ALPHABET, syllables, syllabify, pick, shuffle } from './content.js';
+import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, forms, syllables, syllabify, pick, shuffle } from './content.js';
 import { roundLetter, roundDigit, roundWords, roundSilben, roundDetektiv, roundLesen, roundCount, roundCalc, lesenWords } from './games.js';
 
 const app = document.getElementById('app');
@@ -227,7 +227,7 @@ const bindBack = () => { app.querySelector('#back').onclick = () => go('home'); 
 
 views.letters = () => {
   app.innerHTML = page('Buchstaben', `<div class="grid">${state.settings.letters.map((L) => `
-    <button class="card letter" data-l="${L}">${textSVG(L + L.toLowerCase(), { em: 1 })}${stars3(item('L:' + L).lvl)}</button>`).join('')}</div>
+    <button class="card letter" data-l="${L}">${textSVG(forms(L).join(L.length > 1 ? ' ' : ''), { em: L.length > 1 ? 0.62 : 1 })}${stars3(item('L:' + L).lvl)}</button>`).join('')}</div>
     <p class="legend">★ nachspuren · ★★ abschreiben · ★★★ auswendig</p>`);
   bindBack();
   app.querySelectorAll('.letter').forEach((b) => { b.onclick = () => { sfx.tap(); start(() => roundLetter(b.dataset.l)); }; });
@@ -369,6 +369,9 @@ views.parents = () => {
     <section><h2>Gelernte Buchstaben</h2>
       <p class="hint">Neue Buchstaben aus der Schule hier antippen. Silben, Lese- und Detektiv-Wörter passen sich automatisch an.</p>
       <div class="chipsel">${ALPHABET.map((L) => `<button class="lchip ${s.letters.includes(L) ? 'on' : ''}" data-l="${L}">${L}</button>`).join('')}</div>
+      <p class="hint">Lautverbindungen: Wörter mit z. B. „eu“ oder „ch“ kommen erst vor, wenn sie hier freigeschaltet sind.</p>
+      <div class="chipsel">${GRAPHEMES.map((L) => `<button class="lchip ${s.letters.includes(L) ? 'on' : ''}" data-l="${L}">${forms(L)[0]}</button>`).join('')}</div>
+      <p class="hint">Reihenfolge im Buchstabenbuch ab Seite 56: G, J, Eu, Ch, Ü, Ö, B, Ä, Äu, St, Sp, ie, Qu, V, C, Pf, ß, X, Y</p>
     </section>
 
     <section><h2>Lernwörter (Ansagen)</h2>
