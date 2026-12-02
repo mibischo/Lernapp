@@ -51,6 +51,10 @@ export const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜß'];
 /** Lautverbindungen, die wie ein eigener "Buchstabe" gelernt werden. */
 export const GRAPHEMES = ['Au', 'Ei', 'Eu', 'Äu', 'Ie', 'Ch', 'Sch', 'St', 'Sp', 'Qu', 'Pf'];
 
+/** Reihenfolge, in der Buchstaben und Lautverbindungen im Buchstabenbuch eingeführt werden. */
+export const BOOK_ORDER = ['O', 'I', 'U', 'A', 'E', 'M', 'L', 'S', 'W', 'R', 'N', 'F', 'T', 'Au', 'Ei', 'H', 'D', 'Sch', 'K', 'Z', 'P',
+  'G', 'J', 'Eu', 'Ch', 'Ü', 'Ö', 'B', 'Ä', 'Äu', 'St', 'Sp', 'Ie', 'Qu', 'V', 'C', 'Pf', 'ß', 'X', 'Y'];
+
 /** Schreibformen eines Lern-Elements: ['M','m'], ['Eu','eu'], ['ie'], ['ß'] */
 export function forms(id) {
   if (id === 'ß') return ['ß'];
@@ -93,6 +97,15 @@ const BANK = [
   ['Frosch', '🐸', 2], ['Bie-ne', '🐝', 2], ['Kä-fer', '🐞', 2], ['Rad', '🚲', 2], ['Zahn', '🦷', 2], ['Herz', '❤️', 2],
   ['Feu-er', '🔥', 2], ['Dra-che', '🐉', 2], ['Ze-bra', '🦓', 2], ['Del-fin', '🐬', 2], ['Ok-to-pus', '🐙', 2],
   ['E-le-fant', '🐘', 2], ['Gi-raf-fe', '🦒', 2], ['Pin-gu-in', '🐧', 2], ['Kro-ko-dil', '🐊', 2],
+  // Wörter passend zum Arbeitsheft (Kapitel M, L, S, W, R, N, F)
+  ['Mo-mo', '', 1], ['Le-la', '', 1], ['li-la', '🟣', 1], ['ro-sa', '🌸', 1], ['Ro-si', '', 1], ['La-ra', '', 1], ['Sa-ra', '', 1],
+  ['Ma-ri-a', '', 1], ['E-li-sa', '', 1], ['Sa-la-mi', '', 1], ['wo', '', 1], ['so', '', 1], ['am', '', 1], ['im', '', 1],
+  ['um', '', 1], ['wir', '', 2], ['wer', '', 2], ['was', '', 2], ['los', '', 2], ['al-le', '', 2], ['Ma-ler', '🧑‍🎨', 2],
+  ['Am-sel', '', 2], ['O-fen', '', 2], ['U-fer', '', 2], ['Mo-fa', '🛵', 1], ['Ni-na', '', 1], ['Na-me', '', 1],
+  ['Ro-si-ne', '', 1], ['La-wi-ne', '', 1], ['Si-re-ne', '🚨', 1], ['Ru-i-ne', '', 1], ['Ma-ro-ni', '🌰', 1],
+  ['Li-ne-al', '📏', 2], ['A-na-nas', '🍍', 2], ['Fel-sen', '', 2], ['Fe-ri-en', '', 2], ['Fa-mi-li-e', '', 2],
+  ['Sa-fa-ri', '', 1], ['Fa-san', '', 2], ['ma-len', '', 2], ['le-sen', '📖', 2], ['ru-fen', '', 2], ['ra-sen', '', 2],
+  ['ler-nen', '', 2], ['wer-fen', '', 2], ['Ro-sen', '', 2], ['Na-sen', '', 2], ['Me-lo-nen', '', 2],
   // Wörter passend zu den späteren Kapiteln des Buchstabenbuchs
   ['Gar-ten', '🏡', 2], ['gut', '👍', 2], ['Ju-ni', '', 1], ['Ja-cke', '🧥', 2], ['Jo-jo', '🪀', 1], ['Eu-ro', '💶', 2],
   ['heu-te', '', 2], ['neu', '', 2], ['Wo-che', '', 2], ['Dach', '', 2], ['Teich', '', 2], ['Tuch', '', 2], ['Ku-chen', '🍰', 2],

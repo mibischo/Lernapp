@@ -1,6 +1,6 @@
 // Service Worker: App funktioniert offline. Dateien kommen sofort aus dem Cache
 // und werden im Hintergrund aktualisiert (neue Version beim nächsten Start).
-const CACHE = 'lernwelt-v2';
+const CACHE = 'lernwelt-v3';
 const ASSETS = [
   './',
   'index.html',

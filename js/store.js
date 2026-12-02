@@ -14,6 +14,7 @@ const defaults = () => ({
     penOnly: true,
     strict: 1,
     mathMax: 10,
+    minus: false,
     mathInput: 'pen',
     voice: true,
     sound: true,

@@ -63,7 +63,7 @@ function templateSVG(cell, cls = 'tpl') {
  * mode 'trace': graue Vorlage nachfahren.  mode 'box': je Buchstabe ein Kästchen, frei schreiben.
  * Liefert {done: Promise<Fehleranzahl>, demo()}.
  */
-export function createWritePad(host, { text, mode = 'trace', color = '#e63946', cands = [] }) {
+export function createWritePad(host, { text, mode = 'trace', color = '#e63946', cands = [], given = null }) {
   const strict = state.settings.strict;
   const box = mode === 'box';
   const chars = [...text];
@@ -72,7 +72,8 @@ export function createWritePad(host, { text, mode = 'trace', color = '#e63946', 
   if (box) {
     cells = chars.map((ch, i) => {
       const g = glyph(ch);
-      return { ch, g, x0: i * BOX, x1: (i + 1) * BOX, gx: i * BOX + (BOX - g.w) / 2, ok: false, assist: false };
+      const fixed = !!(given && given[i]); // vorgegebener Buchstabe (Lückenwort)
+      return { ch, g, x0: i * BOX, x1: (i + 1) * BOX, gx: i * BOX + (BOX - g.w) / 2, ok: fixed, given: fixed, assist: false };
     });
     total = chars.length * BOX;
   } else {
@@ -122,7 +123,8 @@ export function createWritePad(host, { text, mode = 'trace', color = '#e63946', 
 
   if (box) {
     gCells.innerHTML = cells
-      .map((c, i) => `<rect x="${c.x0 + 6}" y="${-TOP + 6}" width="${BOX - 12}" height="${full - 12}" rx="18" class="cell" data-i="${i}"/>`)
+      .map((c, i) => `<rect x="${c.x0 + 6}" y="${-TOP + 6}" width="${BOX - 12}" height="${full - 12}" rx="18" class="cell${c.given ? ' fixed' : ''}" data-i="${i}"/>`
+        + (c.given ? `<g class="given" transform="translate(${c.gx} 0)">${c.g.strokes.map((st) => `<path d="${st.d}"/>`).join('')}</g>` : ''))
       .join('');
   }
   const renderTpl = () => {

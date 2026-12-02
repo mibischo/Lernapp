@@ -2,8 +2,11 @@
 import { state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS } from './store.js';
 import { say, hush, sfx, canSpeak } from './audio.js';
 import { textSVG, hasGlyph } from './glyphs.js';
-import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, forms, syllables, syllabify, pick, shuffle } from './content.js';
-import { roundLetter, roundDigit, roundWords, roundSilben, roundDetektiv, roundLesen, roundCount, roundCalc, lesenWords } from './games.js';
+import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, BOOK_ORDER, forms, syllables, syllabify, pick, shuffle } from './content.js';
+import {
+  roundLetter, roundDigit, roundWords, roundSilben, roundDetektiv, roundLesen, roundCount, roundCalc,
+  roundHaus, roundNachbar, roundVergleich, roundPiloten, lesenWords, pilotenWords,
+} from './games.js';
 
 const app = document.getElementById('app');
 const fx = document.getElementById('fx');
@@ -70,7 +73,9 @@ function freeGames() {
   if (syllables(state.settings.letters).length >= 8) g.push(['silben', roundSilben]);
   if (state.lists.some((l) => l.words.length)) g.push(['detektiv', roundDetektiv]);
   if (lesenWords().length >= 3) g.push(['lesen', roundLesen]);
-  g.push(['count', roundCount], ['plus', () => roundCalc('plus')], ['minus', () => roundCalc('minus')]);
+  if (pilotenWords().length >= 4) g.push(['piloten', roundPiloten]);
+  g.push(['count', roundCount], ['haus', roundHaus], ['nachbar', roundNachbar], ['vergleich', roundVergleich], ['plus', () => roundCalc('plus')]);
+  if (state.settings.minus) g.push(['minus', () => roundCalc('minus')]);
   g.push(['digits', () => roundDigit(weakest([...'1234567890'], 'D:'))]);
   return g;
 }
@@ -151,7 +156,8 @@ views.home = () => {
       ${tile('letters', '✏️', 'Buchstaben', `${lettersLvl} / ${s.letters.length * 3} ★`, '#ff6b6b')}
       ${tile('lists', '📝', 'Lernwörter', 'Ansage üben', '#f59f00')}
       ${free.silben ? tile('silben', '🎈', 'Silben', 'hören & finden', '#3a86ff') : ''}
-      ${free.detektiv ? tile('detektiv', '🔎', 'Detektiv', 'Selbstlaute & Bögen', '#8338ec') : ''}
+      ${free.detektiv ? tile('detektiv', '🔎', 'Detektiv', 'Piloten & Bögen', '#8338ec') : ''}
+      ${free.piloten ? tile('piloten', '✈️', 'Piloten', 'a e i o u einsetzen', '#00a6c0') : ''}
       ${free.lesen ? tile('lesen', '📖', 'Lesen', 'Wort & Bild', '#2a9d8f') : ''}
     </div>
     <h2>Mathe</h2>
@@ -159,7 +165,10 @@ views.home = () => {
       ${tile('digits', '🔢', 'Ziffern', 'schreiben', '#e76f51')}
       ${tile('count', '🍎', 'Zählen', 'wie viele?', '#43aa8b')}
       ${tile('plus', '➕', 'Plus', `bis ${s.mathMax}`, '#4d7cfe')}
-      ${tile('minus', '➖', 'Minus', `bis ${s.mathMax}`, '#b5179e')}
+      ${tile('haus', '🏠', 'Zahlenhaus', 'zerlegen', '#f08c00')}
+      ${tile('nachbar', '👫', 'Nachbarn', 'davor & danach', '#7b61ff')}
+      ${tile('vergleich', '⚖️', 'Vergleichen', 'gleich oder nicht?', '#0f9d8a')}
+      ${free.minus ? tile('minus', '➖', 'Minus', `bis ${s.mathMax}`, '#b5179e') : ''}
     </div>
   </div>`;
 
@@ -358,6 +367,7 @@ function parseWords(text) {
 views.parents = () => {
   const s = state.settings;
   const opt = (v, cur, label) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
+  const nextId = BOOK_ORDER.find((id) => !s.letters.includes(id));
   const days = Object.entries(state.days).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 14);
   app.innerHTML = page('Eltern-Bereich', `
   <div class="parents">
@@ -371,7 +381,8 @@ views.parents = () => {
       <div class="chipsel">${ALPHABET.map((L) => `<button class="lchip ${s.letters.includes(L) ? 'on' : ''}" data-l="${L}">${L}</button>`).join('')}</div>
       <p class="hint">Lautverbindungen: Wörter mit z. B. „eu“ oder „ch“ kommen erst vor, wenn sie hier freigeschaltet sind.</p>
       <div class="chipsel">${GRAPHEMES.map((L) => `<button class="lchip ${s.letters.includes(L) ? 'on' : ''}" data-l="${L}">${forms(L)[0]}</button>`).join('')}</div>
-      <p class="hint">Reihenfolge im Buchstabenbuch ab Seite 56: G, J, Eu, Ch, Ü, Ö, B, Ä, Äu, St, Sp, ie, Qu, V, C, Pf, ß, X, Y</p>
+      ${nextId ? `<button class="btn ghost" id="p-next">Als Nächstes im Buch: <b>${forms(nextId).join(' ')}</b> – jetzt freischalten</button>` : ''}
+      <p class="hint">Reihenfolge im Buchstabenbuch: ${BOOK_ORDER.map((id) => forms(id)[0]).join(', ')}</p>
     </section>
 
     <section><h2>Lernwörter (Ansagen)</h2>
@@ -388,6 +399,7 @@ views.parents = () => {
 
     <section><h2>Mathe</h2>
       <label>Zahlenraum bis <select id="p-max">${[5, 6, 8, 10, 20].map((n) => opt(n, s.mathMax, n)).join('')}</select></label>
+      <label class="chk"><input id="p-minus" type="checkbox" ${s.minus ? 'checked' : ''}> Minus-Rechnungen üben (im Übungsbuch ab Seite 31)</label>
       <label>Antworten eingeben mit <select id="p-in">${opt('pen', s.mathInput, 'Stift (Handschrift)')}${opt('keys', s.mathInput, 'Tasten')}</select></label>
     </section>
 
@@ -413,6 +425,8 @@ views.parents = () => {
   set('#p-goal', 'change', (t) => { s.goal = Number(t.value); });
   set('#p-max', 'change', (t) => { s.mathMax = Number(t.value); });
   set('#p-in', 'change', (t) => { s.mathInput = t.value; });
+  set('#p-minus', 'change', (t) => { s.minus = t.checked; });
+  if ($('#p-next')) $('#p-next').onclick = () => { s.letters = [...s.letters, nextId]; save(); views.parents(); };
   set('#p-strict', 'change', (t) => { s.strict = Number(t.value); });
   set('#p-pen', 'change', (t) => { s.penOnly = t.checked; });
   set('#p-voice', 'change', (t) => { s.voice = t.checked; });

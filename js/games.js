@@ -226,8 +226,8 @@ const detectiveStep = (w, first) => async (ctx) => {
   const letters = [...ctx.main.querySelectorAll('.dl')];
 
   // Teil 1: Selbstlaute gelb markieren
-  ctx.setPrompt(`<div class="p-task">👑 Tippe alle Selbstlaute an!</div>`);
-  const s1 = first ? 'Tippe alle Selbstlaute an: a, e, i, o, u. Sie werden gelb!' : 'Tippe die Selbstlaute an!';
+  ctx.setPrompt(`<div class="p-task">✈️ Tippe alle Piloten an!</div>`);
+  const s1 = first ? 'Tippe alle Piloten an: a, e, i, o, u. Sie werden gelb!' : 'Tippe die Piloten an!';
   ctx.setRepeat(() => ctx.say(s1));
   ctx.say(s1);
   const chars = [...w.word];
@@ -414,54 +414,186 @@ const answerStep = ({ prompt, speak, answer, help }) => async (ctx) => {
   await wait(600);
 };
 
+// Würfelbild (1 bis 6) als kleines Punkteraster
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const die = (n) => `<span class="die">${Array.from({ length: 9 }, (_, i) => `<i class="${PIPS[n].includes(i) ? 'on' : ''}"></i>`).join('')}</span>`;
+const dice = (n) => (n <= 6 ? die(n) : die(6) + die(n - 6));
+
+/** Eine Menge zeigen: als Dinge, Würfelbild oder Strichliste (wie im Übungsbuch). */
+function amount(n, kind = pick(['things', 'things', 'dice', 'tally'])) {
+  if (kind === 'dice' && n >= 1 && n <= 12) return `<div class="p-dice">${dice(n)}</div>`;
+  if (kind === 'tally' && n >= 1) {
+    let t = '<div class="tally">';
+    for (let k = 0; k < n; k += 5) {
+      const m = Math.min(5, n - k);
+      t += `<span class="${m === 5 ? 'five' : ''}">${'<i></i>'.repeat(Math.min(4, m))}</span>`;
+    }
+    return t + '</div>';
+  }
+  const thing = pick(COUNT_THINGS);
+  const rows = [];
+  for (let k = 0; k < n; k += 5) rows.push(`<span>${thing.repeat(Math.min(5, n - k))}</span>`);
+  return `<div class="p-things rows">${rows.join('')}</div>`;
+}
+
 export function roundCount() {
   const max = Math.min(state.settings.mathMax, 12);
   const lvl = item('G:count').lvl;
   const top = lvl === 0 ? Math.min(6, max) : max;
   const nums = shuffle(Array.from({ length: top }, (_, i) => i + 1)).slice(0, 6);
-  const steps = nums.map((n, i) => {
-    const thing = pick(COUNT_THINGS);
-    const rows = [];
-    for (let k = 0; k < n; k += 5) rows.push(`<span>${thing.repeat(Math.min(5, n - k))}</span>`);
-    return answerStep({
-      prompt: `<div class="p-things rows">${rows.join('')}</div>`,
-      speak: i === 0 ? 'Wie viele sind das? Schreib die Zahl und tippe auf das Hakerl!' : 'Wie viele sind das?',
-      answer: n,
-    });
-  });
+  const steps = nums.map((n, i) => answerStep({
+    prompt: amount(n),
+    speak: i === 0 ? 'Wie viele sind das? Schreib die Zahl und tippe auf das Hakerl!' : 'Wie viele sind das?',
+    answer: n,
+  }));
   return { id: 'count', title: 'Zählen', icon: '🍎', steps, finish: (m) => bump('G:count', m === 0) };
 }
 
+// Zahlenhaus: eine Zahl in zwei Teile zerlegen
+export function roundHaus() {
+  const lvl = item('G:haus').lvl;
+  const max = Math.min(state.settings.mathMax, 10);
+  const lo = Math.min([3, 5, 7, 9][Math.min(lvl, 3)], max);
+  const hi = Math.min([6, 8, 10, 10][Math.min(lvl, 3)], max);
+  const steps = [];
+  const seen = new Set();
+  let guard = 0;
+  while (steps.length < 6 && guard++ < 200) {
+    const n = lo + Math.floor(Math.random() * (hi - lo + 1));
+    const a = Math.floor(Math.random() * (n + 1));
+    if (seen.has(n + '|' + a) && guard < 100) continue;
+    seen.add(n + '|' + a);
+    const left = Math.random() < 0.5;
+    const known = textSVG(String(a), { em: 1 });
+    let strip = '<div class="dots">';
+    for (let i = 0; i < n; i++) strip += `<i class="${i < a ? 'a' : 'o'}"></i>${i % 5 === 4 && i < n - 1 ? '<b></b>' : ''}`;
+    strip += '</div>';
+    steps.push(answerStep({
+      prompt: `<div class="haus"><div class="haus-roof">${textSVG(String(n), { em: 1 })}</div>
+        <div class="haus-row"><span>${left ? '?' : known}</span><span>${left ? known : '?'}</span></div></div>`,
+      speak: steps.length === 0 ? `Im Zahlenhaus wohnt die ${n}. ${a} und wie viel sind ${n}?` : `${a} und wie viel sind ${n}?`,
+      answer: n - a,
+      help: strip,
+    }));
+  }
+  return { id: 'haus', title: 'Zahlenhaus', icon: '🏠', steps, finish: (m) => bump('G:haus', m === 0) };
+}
+
+// Nachbarzahlen: Vorgänger und Nachfolger
+export function roundNachbar() {
+  const max = state.settings.mathMax;
+  const steps = [];
+  const seen = new Set();
+  let guard = 0;
+  while (steps.length < 6 && guard++ < 200) {
+    const before = Math.random() < 0.5;
+    const n = before ? 1 + Math.floor(Math.random() * max) : Math.floor(Math.random() * max);
+    if (seen.has(n + '|' + before) && guard < 100) continue;
+    seen.add(n + '|' + before);
+    const num = `<span>${textSVG(String(n), { em: 1 })}</span>`;
+    const hole = '<span class="q">?</span>';
+    steps.push(answerStep({
+      prompt: `<div class="nb">${before ? hole + num : num + hole}</div>`,
+      speak: before ? `Welche Zahl kommt vor ${n}?` : `Welche Zahl kommt nach ${n}?`,
+      answer: before ? n - 1 : n + 1,
+    }));
+  }
+  return { id: 'nachbar', title: 'Nachbarzahlen', icon: '👫', steps, finish: (m) => bump('G:nachbar', m === 0) };
+}
+
+// Vergleichen: zuerst gleich / ungleich, später größer / kleiner / gleich
+export function roundVergleich() {
+  const lvl = item('G:vergleich').lvl;
+  const ops = lvl < 2 ? ['=', '≠'] : ['<', '=', '>'];
+  const max = Math.min(state.settings.mathMax, lvl < 1 ? 6 : 12);
+  const side = (n) => (n >= 1 && n <= 12 && Math.random() < 0.6 ? dice(n) : textSVG(String(n), { em: 1 }));
+  const speak = lvl < 2 ? 'Ist das gleich oder ungleich?' : 'Kleiner, gleich oder größer?';
+  const steps = Array.from({ length: 6 }, (_, i) => async (ctx) => {
+    const a = Math.floor(Math.random() * (max + 1));
+    const b = Math.random() < 0.35 ? a : Math.floor(Math.random() * (max + 1));
+    const right = a === b ? '=' : lvl < 2 ? '≠' : a < b ? '<' : '>';
+    ctx.setPrompt(`<div class="p-task">⚖️ Was passt in die Mitte?</div>`);
+    ctx.setRepeat(() => ctx.say(speak));
+    if (i === 0) ctx.say(speak);
+    ctx.main.innerHTML = `<div class="cmp"><div class="cmp-row"><div class="cmp-side">${side(a)}</div><div class="cmp-mid">?</div><div class="cmp-side">${side(b)}</div></div>
+      <div class="cmp-ops">${ops.map((o) => `<button class="key" data-o="${o}">${o}</button>`).join('')}</div></div>`;
+    await new Promise((res) => {
+      ctx.main.querySelectorAll('.key').forEach((btn) => {
+        btn.onclick = () => {
+          if (btn.dataset.o === right) {
+            ctx.main.querySelector('.cmp-mid').textContent = right;
+            ctx.main.querySelector('.cmp-mid').classList.add('ok');
+            sfx.ok();
+            res();
+          } else {
+            ctx.mistakes++;
+            sfx.no();
+            shake(btn);
+          }
+        };
+      });
+    });
+    await wait(800);
+  });
+  return { id: 'vergleich', title: 'Vergleichen', icon: '⚖️', steps, finish: (m) => bump('G:vergleich', m === 0) };
+}
+
+// Plus und Minus: zuerst +1/+2 bzw. -1/-2 (wie im Buch), dann frei bis zum Zahlenraum
 export function roundCalc(op) {
   const key = 'G:' + op;
   const lvl = item(key).lvl;
-  const max = Math.min(state.settings.mathMax, [5, 7, 10, 20][Math.min(lvl, 3)]);
+  const max = lvl >= 3 ? state.settings.mathMax : Math.min(state.settings.mathMax, 10);
   const seen = new Set();
   const steps = [];
   let guard = 0;
-  while (steps.length < 6 && guard++ < 200) {
+  while (steps.length < 6 && guard++ < 300) {
     let a, b;
     if (op === 'plus') {
-      a = 1 + Math.floor(Math.random() * (max - 1));
-      b = 1 + Math.floor(Math.random() * (max - a));
-      if (Math.random() < 0.5) [a, b] = [b, a];
+      if (lvl === 0) { b = 1 + Math.floor(Math.random() * 2); a = 1 + Math.floor(Math.random() * (max - b)); }
+      else {
+        a = 1 + Math.floor(Math.random() * (max - 1));
+        b = 1 + Math.floor(Math.random() * (max - a));
+        if (Math.random() < 0.08) b = 0;
+      }
+      if (lvl >= 1 && Math.random() < 0.5) [a, b] = [b, a];
     } else {
       a = 1 + Math.floor(Math.random() * max);
-      b = 1 + Math.floor(Math.random() * a);
+      b = lvl === 0 ? Math.min(a, 1 + Math.floor(Math.random() * 2)) : 1 + Math.floor(Math.random() * a);
+      if (lvl >= 1 && Math.random() < 0.08) b = 0;
     }
-    if (Math.random() < 0.08) b = 0; // selten auch einmal mit null
-    if (seen.has(a + '|' + b) && guard < 100) continue;
+    if (seen.has(a + '|' + b) && guard < 150) continue;
     seen.add(a + '|' + b);
     const sign = op === 'plus' ? '+' : '-';
-    const answer = op === 'plus' ? a + b : a - b;
     steps.push(answerStep({
       prompt: `<div class="p-model">${textSVG(`${a} ${sign} ${b} =`, { em: 1, gap: 26 })}</div>`,
       speak: `${a} ${op === 'plus' ? 'plus' : 'minus'} ${b}`,
-      answer,
-      help: Math.max(a, a + (op === 'plus' ? b : 0)) <= 20 ? dots(a, b, sign) : '',
+      answer: op === 'plus' ? a + b : a - b,
+      help: dots(a, b, sign),
     }));
   }
   return { id: op, title: op === 'plus' ? 'Plus' : 'Minus', icon: op === 'plus' ? '➕' : '➖', steps, finish: (m) => bump(key, m === 0) };
+}
+
+// ---------------------------------------------------------------- Piloten einsetzen (Lückenwörter)
+
+export function pilotenWords() {
+  return detectiveWords().filter((w) => w.word.length <= 6 && [...w.word].some(isVowel) && ![...w.word].every(isVowel));
+}
+
+export function roundPiloten() {
+  const emo = Object.fromEntries(wordBank(state.settings.letters).map((w) => [w.word, w.emoji]));
+  const words = shuffle(pilotenWords()).slice(0, 5);
+  const vowels = letterCands().filter(isVowel);
+  const steps = words.map((w, i) => async (ctx) => {
+    ctx.setPrompt(`${emo[w.word] ? big(emo[w.word]) : ''}<div class="p-hear">👂</div>`);
+    const pad = createWritePad(ctx.main, {
+      text: w.word, mode: 'box', color: '#2b3a67', cands: vowels, given: [...w.word].map((c) => !isVowel(c)),
+    });
+    ctx.setRepeat(() => ctx.say(`${w.word}. ${w.syl.join(', ')}.`));
+    ctx.say((i === 0 ? 'Welche Piloten fehlen? Schreib sie in die leeren Kästchen. ' : '') + w.word + '.');
+    ctx.mistakes += await pad.done;
+  });
+  return { id: 'piloten', title: 'Piloten', icon: '✈️', steps, finish: (m) => bump('G:piloten', m === 0) };
 }
 
 export { syllabify };
