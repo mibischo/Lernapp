@@ -360,3 +360,17 @@ svg.gt { display: inline-block; vertical-align: middle; width: auto; }
 .tray { flex: none; min-height: 104px; background: #fff; border-radius: 22px; box-shadow: var(--shadow); padding: 8px 14px; display: flex; align-items: center; gap: 12px; overflow-x: auto; }
 .tray-egg { margin-left: auto; display: flex; flex-direction: column; align-items: center; font-size: 44px; line-height: 1; flex: none; }
 .tray-egg small, .tray-hint { font-size: 15px; font-weight: 800; color: #8390b3; }
+
+/* ---------- Eigene Stimme aufnehmen ---------- */
+.recv { display: flex; flex-direction: column; gap: 14px; }
+.rec-card { background: #fff; border-radius: var(--r); box-shadow: var(--shadow); padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.rec-card small { font-weight: 800; color: #8390b3; font-size: 16px; }
+.rec-label { font-size: 88px; min-height: 120px; display: grid; place-items: center; }
+.rec-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.btn.rec { background: #ff6b6b; color: #fff; min-width: 240px; }
+.btn.rec.on { background: var(--ink); animation: pulse 1s ease-in-out infinite; }
+.rec-btns .btn:disabled { opacity: .35; box-shadow: none; }
+.rec-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.rchip { padding: 8px 14px; border-radius: 12px; background: #fff; border: 2px solid var(--line); font-size: 18px; font-weight: 700; color: #6b789c; }
+.rchip.done { background: #c8f3dc; border-color: var(--go); color: #17834f; }
+.rchip.cur { outline: 3px solid var(--pri); }

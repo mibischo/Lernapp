@@ -8,7 +8,12 @@ import { state, item, bump, plain } from './store.js';
 import { sfx, canSpeak } from './audio.js';
 import { syllableSound, syllablesSound, forms, ANLAUT, RAINBOW, COUNT_THINGS, wordBank, syllables, syllabify, isVowel, cap, pick, shuffle } from './content.js';
 
+import { recKeys, sylKey, wordKey } from './rec.js';
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Wort bzw. Silbe ansagen: eigene Aufnahme, falls vorhanden, sonst Sprachausgabe
+const W = (word) => ({ rec: wordKey(word), text: word + '.' });
+const S = (syl) => ({ rec: sylKey(syl), text: syllableSound(syl) });
 const letterCands = () => [...new Set(state.settings.letters.flatMap((id) => (id === 'ß' ? ['ß'] : [...id.toUpperCase(), ...id.toLowerCase()])))];
 const DIGITS = [...'0123456789'];
 
@@ -126,16 +131,16 @@ export function roundWords(list) {
     if (lvl === 0) {
       return async (ctx) => {
         const before = ctx.mistakes;
-        await traceStep(w, { color: RAINBOW[i % 5], prompt: `<div class="p-hear">👂</div>`, speak: `${w}. Fahr das Wort nach!` })(ctx);
+        await traceStep(w, { color: RAINBOW[i % 5], prompt: `<div class="p-hear">👂</div>`, speak: [W(w), 'Fahr das Wort nach!'] })(ctx);
         after(ctx.mistakes - before);
       };
     }
     if (lvl === 1) {
-      return boxStep(w, { prompt: model(w), speak: `${w}. Schreib das Wort ab!`, cands: letterCands(), after });
+      return boxStep(w, { prompt: model(w), speak: [W(w), 'Schreib das Wort ab!'], cands: letterCands(), after });
     }
     return boxStep(w, {
       prompt: `<div class="p-hear">👂</div>`,
-      speak: `Ansage: ${w}. ${sylSpeech(hyph)}.`,
+      speak: ['Ansage:', W(w), recKeys.has(wordKey(w)) ? '' : sylSpeech(hyph) + '.'],
       cands: letterCands(),
       after,
     });
@@ -163,7 +168,7 @@ export function roundSilben() {
       ctx.setPrompt(audio
         ? `<div class="p-hear">👂</div><div class="p-count">${t + 1} / ${targets.length}</div>`
         : `<div class="p-model">${textSVG(shown, { em: 1 })}</div><div class="p-count">Finde die gleiche Silbe!</div>`);
-      const speak = () => ctx.say(syllableSound(target), { rate: 0.75 });
+      const speak = () => ctx.say([S(target)], { rate: 0.75 });
       ctx.setRepeat(speak);
       if (t === 0) { ctx.say('Hör gut zu und tippe die Silbe an!'); await wait(audio ? 2300 : 0); }
       speak();
@@ -311,7 +316,7 @@ const detectiveStep = (w, first) => async (ctx) => {
     });
     erase.onclick = () => { sfx.tap(); ink.clear(); };
   });
-  ctx.say(w.word);
+  ctx.say([W(w.word)]);
   await wait(900);
 };
 
@@ -350,7 +355,7 @@ export function roundLesen() {
           if (opts[b.dataset.k] === w) {
             b.classList.add('hit');
             sfx.ok();
-            ctx.say(w.word);
+            ctx.say([W(w.word)]);
             res();
           } else {
             ctx.mistakes++;
@@ -589,8 +594,8 @@ export function roundPiloten() {
     const pad = createWritePad(ctx.main, {
       text: w.word, mode: 'box', color: '#2b3a67', cands: vowels, given: [...w.word].map((c) => !isVowel(c)),
     });
-    ctx.setRepeat(() => ctx.say(`${w.word}. ${syllablesSound(w.syl)}.`));
-    ctx.say((i === 0 ? 'Welche Piloten fehlen? Schreib sie in die leeren Kästchen. ' : '') + w.word + '.');
+    ctx.setRepeat(() => ctx.say([W(w.word), recKeys.has(wordKey(w.word)) ? '' : syllablesSound(w.syl) + '.']));
+    ctx.say([i === 0 ? 'Welche Piloten fehlen? Schreib sie in die leeren Kästchen.' : '', W(w.word)]);
     ctx.mistakes += await pad.done;
   });
   return { id: 'piloten', title: 'Piloten', icon: '✈️', steps, finish: (m) => bump('G:piloten', m === 0) };

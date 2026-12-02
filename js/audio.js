@@ -1,5 +1,6 @@
 // Töne (ohne Dateien, direkt erzeugt) und Sprachausgabe.
 import { state } from './store.js';
+import { recKeys, getRec } from './rec.js';
 
 let ctx = null;
 function ac() {
@@ -59,20 +60,64 @@ if ('speechSynthesis' in window) {
 
 export const canSpeak = () => 'speechSynthesis' in window && state.settings.voice;
 
-/** Text vorlesen. Bricht laufende Ansagen ab. */
-export function say(text, { rate = 0.9 } = {}) {
-  if (!canSpeak() || !text) return;
-  try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = voice?.lang || 'de-DE';
-    if (voice) u.voice = voice;
-    u.rate = rate;
-    u.pitch = 1;
-    speechSynthesis.speak(u);
-  } catch { /* Sprachausgabe nicht verfügbar */ }
+let seqNo = 0;
+let curAudio = null;
+
+function speakText(text, { rate = 0.9 } = {}) {
+  return new Promise((res) => {
+    if (!canSpeak() || !text) return res();
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = voice?.lang || 'de-DE';
+      if (voice) u.voice = voice;
+      u.rate = rate;
+      u.pitch = 1;
+      const timer = setTimeout(res, 4000 + text.length * 130);
+      const done = () => { clearTimeout(timer); res(); };
+      u.onend = done;
+      u.onerror = done;
+      speechSynthesis.speak(u);
+    } catch { res(); }
+  });
+}
+
+function playBlob(blob) {
+  return new Promise((res) => {
+    const url = URL.createObjectURL(blob);
+    const a = new Audio(url);
+    curAudio = a;
+    const done = () => { URL.revokeObjectURL(url); if (curAudio === a) curAudio = null; res(); };
+    a.onended = done;
+    a.onerror = done;
+    a.play().catch(done);
+  });
+}
+
+/**
+ * Vorlesen. input ist ein Text oder eine Liste aus Texten und {rec, text}:
+ * Gibt es zu rec eine eigene Aufnahme, wird sie abgespielt, sonst wird text vorgelesen.
+ * Bricht laufende Ansagen ab.
+ */
+export async function say(input, opts) {
+  const parts = (Array.isArray(input) ? input : [input]).filter(Boolean);
+  hush();
+  const my = seqNo;
+  for (let p of parts) {
+    if (my !== seqNo) return;
+    if (typeof p === 'object') {
+      if (state.settings.ownVoice !== false && recKeys.has(p.rec)) {
+        const blob = await getRec(p.rec);
+        if (my !== seqNo) return;
+        if (blob) { await playBlob(blob); continue; }
+      }
+      p = p.text;
+    }
+    await speakText(p, opts);
+  }
 }
 
 export function hush() {
+  seqNo++;
   try { speechSynthesis?.cancel(); } catch { /* egal */ }
+  if (curAudio) { curAudio.pause(); curAudio = null; }
 }

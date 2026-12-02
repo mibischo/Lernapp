@@ -2,7 +2,8 @@
 import { state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS } from './store.js';
 import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
 import { textSVG, hasGlyph } from './glyphs.js';
-import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, BOOK_ORDER, forms, syllableSound, syllables, syllabify, pick, shuffle } from './content.js';
+import { recKeys, recReady, putRec, delRec, sylKey, wordKey } from './rec.js';
+import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, BOOK_ORDER, forms, syllableSound, wordBank, syllables, syllabify, pick, shuffle } from './content.js';
 import {
   roundLetter, roundDigit, roundWords, roundSilben, roundDetektiv, roundLesen, roundCount, roundCalc,
   roundHaus, roundNachbar, roundVergleich, roundPiloten, lesenWords, pilotenWords,
@@ -19,9 +20,11 @@ let session = null; // "Heute üben": Liste der noch offenen Runden
 // ---------------------------------------------------------------- Navigation
 
 const views = {};
+let leave = null; // Aufräumen beim Verlassen einer Seite (z. B. Mikrofon freigeben)
 function go(view, arg, push = true) {
   run++;
   hush();
+  if (leave) { leave(); leave = null; }
   if (push) history.pushState({ view }, '', '#' + view);
   window.scrollTo(0, 0);
   document.body.classList.toggle('in-game', view === 'play');
@@ -96,6 +99,108 @@ function start(makeRound, keepSession = false) {
   if (!keepSession) session = null;
   go('play', makeRound());
 }
+
+// ---------------------------------------------------------------- Eigene Stimme aufnehmen
+
+/** Alles, was eingesprochen werden kann: zuerst die Lernwörter, dann Silben, dann der übrige Wortschatz. */
+function recItems() {
+  const listWords = state.lists.flatMap((l) => l.words.map(plain));
+  const bank = wordBank(state.settings.letters).map((w) => w.word);
+  const words = (arr, kind) => arr.map((w) => ({ key: wordKey(w), label: w, kind }));
+  const all = [
+    ...words(listWords, 'Lernwort'),
+    ...syllables(state.settings.letters).map((x) => ({ key: sylKey(x), label: x, kind: 'Silbe' })),
+    ...words(bank, 'Wort'),
+  ];
+  const seen = new Set();
+  return all.filter((it) => !seen.has(it.key) && seen.add(it.key));
+}
+
+views.record = async () => {
+  await recReady;
+  const items = recItems();
+  let cur = Math.max(0, items.findIndex((it) => !recKeys.has(it.key)));
+  let stream = null;
+  let rec = null;
+  app.innerHTML = page('Eigene Stimme', `
+  <div class="recv">
+    <p class="hint">Auf „Aufnehmen“ tippen, das Wort oder die Silbe deutlich sprechen, auf „Stopp“ tippen. Die Aufnahme wird zur Kontrolle abgespielt. Silben am besten so sprechen, wie sie im Wort klingen („ma“, nicht „em-a“).</p>
+    <div class="rec-card">
+      <small id="r-kind"></small>
+      <div class="rec-label" id="r-label"></div>
+      <div class="rec-btns">
+        <button class="btn rec" id="r-rec">● Aufnehmen</button>
+        <button class="btn ghost" id="r-play" aria-label="Anhören">▶</button>
+        <button class="btn ghost" id="r-del" aria-label="Aufnahme löschen">🗑️</button>
+        <button class="btn go" id="r-next">Weiter ▶</button>
+      </div>
+      <p class="hint" id="r-info"></p>
+    </div>
+    <div class="rec-list" id="r-list"></div>
+  </div>`);
+  const $ = (q) => app.querySelector(q);
+  $('#back').onclick = () => go('parents');
+  leave = () => {
+    try { if (rec && rec.state !== 'inactive') rec.stop(); } catch { /* egal */ }
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+  };
+
+  function render() {
+    const it = items[cur];
+    const done = recKeys.has(it.key);
+    $('#r-kind').textContent = `${it.kind} · ${items.filter((x) => recKeys.has(x.key)).length} von ${items.length} aufgenommen`;
+    $('#r-label').innerHTML = textSVG(it.label, { em: 1 });
+    $('#r-play').disabled = !done;
+    $('#r-del').disabled = !done;
+    $('#r-list').innerHTML = items.map((x, i) => `<button class="rchip ${recKeys.has(x.key) ? 'done' : ''} ${i === cur ? 'cur' : ''}" data-i="${i}">${esc(x.label)}</button>`).join('');
+    app.querySelectorAll('.rchip').forEach((b) => { b.onclick = () => { if (rec) return; cur = Number(b.dataset.i); render(); }; });
+    const c = $('.rchip.cur');
+    if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
+  }
+  const play = () => say([{ rec: items[cur].key, text: '' }]);
+
+  $('#r-rec').onclick = async () => {
+    const btn = $('#r-rec');
+    if (rec) { rec.stop(); return; }
+    hush();
+    try {
+      if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch {
+      $('#r-info').textContent = 'Kein Zugriff auf das Mikrofon. Bitte im Browser erlauben (Schloss-Symbol in der Adresszeile bzw. App-Berechtigungen).';
+      return;
+    }
+    const it = items[cur];
+    const chunks = [];
+    const started = Date.now();
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = async () => {
+      const type = rec.mimeType || 'audio/webm';
+      rec = null;
+      btn.textContent = '● Aufnehmen';
+      btn.classList.remove('on');
+      if (Date.now() - started < 250 || !chunks.length) { $('#r-info').textContent = 'Das war zu kurz. Bitte nochmal.'; return; }
+      await putRec(it.key, new Blob(chunks, { type }));
+      $('#r-info').textContent = 'Gespeichert. Passt es? Sonst einfach nochmal aufnehmen.';
+      render();
+      play();
+    };
+    rec.start();
+    btn.textContent = '■ Stopp';
+    btn.classList.add('on');
+    $('#r-info').textContent = 'Aufnahme läuft …';
+  };
+  $('#r-play').onclick = play;
+  $('#r-del').onclick = async () => { await delRec(items[cur].key); $('#r-info').textContent = 'Aufnahme gelöscht.'; render(); };
+  $('#r-next').onclick = () => {
+    if (rec) return;
+    const n = items.findIndex((it, i) => i > cur && !recKeys.has(it.key));
+    cur = n >= 0 ? n : (cur + 1) % items.length;
+    $('#r-info').textContent = '';
+    render();
+  };
+  render();
+};
 
 // ---------------------------------------------------------------- Startseite
 
@@ -476,6 +581,13 @@ views.parents = () => {
       <p class="hint" id="p-voiceinfo">${'speechSynthesis' in window ? '' : 'Dieses Gerät bietet keine Sprachausgabe im Browser. Die Silben-Übung zeigt dann die Silbe an, statt sie vorzulesen.'}</p>
     </section>
 
+    <section><h2>Eigene Stimme</h2>
+      <p class="hint">Silben und Wörter selbst einsprechen: Die App spielt dann deine Aufnahme ab statt der Computerstimme. Die Aufnahmen bleiben nur auf diesem Gerät.</p>
+      <p id="p-reccount"></p>
+      <button class="btn ghost" id="p-rec">🎙️ Aufnehmen …</button>
+      <label class="chk"><input id="p-own" type="checkbox" ${s.ownVoice !== false ? 'checked' : ''}> Eigene Aufnahmen verwenden</label>
+    </section>
+
     <section><h2>Fortschritt</h2>
       <p>⭐ ${state.stars} Sterne · 🔥 ${streak()} Tage in Folge · ${state.stickers.length} Sticker</p>
       <table class="days">${days.map(([k, d]) => `<tr><td>${niceDate(k)}</td><td>${d.rounds} Runden</td><td>${d.stars} ⭐</td><td>${d.rounds >= s.goal ? '😊' : ''}</td></tr>`).join('') || '<tr><td>Noch keine Übungen.</td></tr>'}</table>
@@ -525,6 +637,14 @@ views.parents = () => {
     save();
     views.parents();
   };
+  $('#p-rec').onclick = () => go('record');
+  set('#p-own', 'change', (t) => { s.ownVoice = t.checked; });
+  recReady.then(() => {
+    const el = $('#p-reccount');
+    if (!el) return;
+    const items = recItems();
+    el.textContent = `${items.filter((it) => recKeys.has(it.key)).length} von ${items.length} aufgenommen`;
+  });
   $('#p-reset').onclick = () => {
     if (!confirm('Wirklich alle Sterne, Sticker und Lernstände löschen?')) return;
     resetProgress();
