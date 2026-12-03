@@ -3,7 +3,7 @@
 //  createNumberInput – Zahl mit dem Stift schreiben (oder Tasten)
 import { glyph, layout, textSVG } from './glyphs.js';
 import { InkPad } from './ink.js';
-import { traceScore, checkChar, sample, strokeLen, readNumber } from './recog.js';
+import { traceScore, checkChar, checkWord, sample, strokeLen, readNumber } from './recog.js';
 import { state, save } from './store.js';
 import { sfx, say } from './audio.js';
 
@@ -61,15 +61,26 @@ function templateSVG(cell, cls = 'tpl') {
 /**
  * Schreibfläche in der Haus-Lineatur.
  * mode 'trace': graue Vorlage nachfahren.  mode 'box': je Buchstabe ein Kästchen, frei schreiben.
+ * mode 'free': leere Zeile wie im Heft, das ganze Wort frei schreiben (echte Ansage).
  * Liefert {done: Promise<Fehleranzahl>, demo()}.
  */
-export function createWritePad(host, { text, mode = 'trace', color = '#e63946', cands = [], given = null }) {
+export function createWritePad(host, { text, mode = 'trace', color = '#e63946', cands = [], given = null, onWrong = null }) {
   const strict = state.settings.strict;
   const box = mode === 'box';
+  const free = mode === 'free';
   const chars = [...text];
+  const W = host.clientWidth - 12;
+  const H = host.clientHeight - 84;
+  const full = 300 + TOP + BOT;
   let cells;
   let total;
-  if (box) {
+  if (free) {
+    // leere Zeile über die ganze Breite; die (unsichtbare) Vorlage liegt in der Mitte
+    const lay = layout(text, 46);
+    total = Math.max(lay.width + 160, W / Math.min(H / full, 1.25) - HOUSE);
+    const pad = (total - lay.width) / 2;
+    cells = lay.items.map((it) => ({ ch: it.ch, g: it.g, x0: it.x + pad - 23, x1: it.x + it.w + pad + 23, gx: it.x + pad, ok: false }));
+  } else if (box) {
     cells = chars.map((ch, i) => {
       const g = glyph(ch);
       const fixed = !!(given && given[i]); // vorgegebener Buchstabe (Lückenwort)
@@ -83,9 +94,6 @@ export function createWritePad(host, { text, mode = 'trace', color = '#e63946', 
     total = lay.width + 2 * pad;
   }
 
-  const W = host.clientWidth - 12;
-  const H = host.clientHeight - 84;
-  const full = 300 + TOP + BOT;
   let house = HOUSE;
   let U = Math.min(H / full, W / (total + house), 1.25);
   if (U < 0.62) {
@@ -106,8 +114,8 @@ export function createWritePad(host, { text, mode = 'trace', color = '#e63946', 
     </div>
     <div class="wp-tools">
       <button class="btn ghost erase" aria-label="Radieren">🧽</button>
-      ${box ? '' : '<button class="btn ghost show" aria-label="Vormachen">👀</button>'}
-      ${box ? '<button class="btn go check" disabled>✔</button>' : ''}
+      ${box || free ? '' : '<button class="btn ghost show" aria-label="Vormachen">👀</button>'}
+      ${box || free ? '<button class="btn go check" disabled>✔</button>' : ''}
     </div>`;
   host.appendChild(el);
 
@@ -127,8 +135,10 @@ export function createWritePad(host, { text, mode = 'trace', color = '#e63946', 
         + (c.given ? `<g class="given" transform="translate(${c.gx} 0)">${c.g.strokes.map((st) => `<path d="${st.d}"/>`).join('')}</g>` : ''))
       .join('');
   }
+  let assistAll = false; // freies Schreiben: nach zwei Fehlversuchen Vorlage zum Nachfahren zeigen
+  let freeFails = 0;
   const renderTpl = () => {
-    gTpl.innerHTML = cells.filter((c) => !box || (c.assist && !c.ok)).map((c) => templateSVG(c)).join('');
+    gTpl.innerHTML = cells.filter((c) => (free ? assistAll : !box || (c.assist && !c.ok))).map((c) => templateSVG(c)).join('');
   };
   renderTpl();
 
@@ -141,7 +151,7 @@ export function createWritePad(host, { text, mode = 'trace', color = '#e63946', 
   const ink = new InkPad(el.querySelector('canvas'), {
     color,
     width: Math.max(4, 13 * U),
-    onStroke: () => (box ? onBoxStroke() : onTraceStroke()),
+    onStroke: () => (box ? onBoxStroke() : free && !assistAll ? onFreeStroke() : onTraceStroke()),
   });
 
   const toUnits = (s) => s.pts.map(([x, y]) => [x / U - house, y / U - TOP]);
@@ -191,6 +201,32 @@ export function createWritePad(host, { text, mode = 'trace', color = '#e63946', 
         .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="7" class="miss"/>`)
         .join('');
     }, 3500);
+  }
+
+  // ---------------- Freies Schreiben auf der leeren Zeile
+  function onFreeStroke() {
+    if (!finished) checkBtn.disabled = false;
+  }
+
+  function checkFree() {
+    if (finished || !ink.strokes.length) return;
+    const r = checkWord(ink.strokes.map(toUnits), text, cands, strict);
+    if (r.ok) {
+      ink.strokes.forEach((st) => { st.color = GREEN; });
+      ink.redraw();
+      return success();
+    }
+    freeFails++;
+    checkBtn.disabled = true;
+    if (onWrong) onWrong(freeFails);
+    if (freeFails >= 2) {
+      fail('Fahr das Wort jetzt nach.');
+      assistAll = true;
+      checkBtn.style.visibility = 'hidden';
+      setTimeout(renderTpl, 450);
+    } else {
+      fail('Schau genau, so schreibt man das Wort. Probier es nochmal!');
+    }
   }
 
   // ---------------- Kästchen
@@ -296,9 +332,13 @@ export function createWritePad(host, { text, mode = 'trace', color = '#e63946', 
     if (box) {
       ink.remove((s) => { const ci = cellOf(toUnits(s)); return ci < 0 || !cells[ci].ok; });
       updateCheck();
-    } else ink.clear();
+    } else {
+      ink.clear();
+      if (free) checkBtn.disabled = true;
+    }
   };
   if (box) checkBtn.onclick = check;
+  else if (free) checkBtn.onclick = checkFree;
   else el.querySelector('.show').onclick = demo;
 
   return { el, done, demo };

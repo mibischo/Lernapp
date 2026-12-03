@@ -44,6 +44,19 @@ const boxStep = (text, { prompt = '', speak = '', cands, after }) => async (ctx)
   if (after) after(m);
 };
 
+// Echte Ansage: leere Zeile, das Wort wird frei geschrieben. Nach einem Fehler erscheint das Wort als Vorbild.
+const freeStep = (text, { prompt = '', speak = '', cands, after }) => async (ctx) => {
+  ctx.setPrompt(prompt);
+  const pad = createWritePad(ctx.main, {
+    text, mode: 'free', color: '#2b3a67', cands, onWrong: () => ctx.setPrompt(prompt + model(text)),
+  });
+  ctx.setRepeat(() => ctx.say(speak));
+  ctx.say(speak);
+  const m = await pad.done;
+  ctx.mistakes += m;
+  if (after) after(m);
+};
+
 const big = (html) => `<div class="p-big">${html}</div>`;
 const model = (text) => `<div class="p-model">${textSVG(text, { em: 1 })}</div>`;
 
@@ -121,12 +134,14 @@ export function roundDigit(d) {
 
 const sylSpeech = (w) => syllablesSound(w.split('-'));
 
-export function roundWords(list) {
-  const words = shuffle(list.words).sort((a, b) => item('W:' + plain(a)).lvl - item('W:' + plain(b)).lvl).slice(0, 5);
+/** ansage = true: Ansage-Probe, alle Wörter der Liste nach Gehör auf leeren Zeilen. */
+export function roundWords(list, ansage = false) {
+  const words = ansage ? shuffle(list.words)
+    : shuffle(list.words).sort((a, b) => item('W:' + plain(a)).lvl - item('W:' + plain(b)).lvl).slice(0, 5);
   const steps = words.map((hyph, i) => {
     const w = plain(hyph);
     const key = 'W:' + w;
-    const lvl = item(key).lvl;
+    const lvl = ansage ? 2 : item(key).lvl;
     const after = (m) => bump(key, m === 0);
     if (lvl === 0) {
       return async (ctx) => {
@@ -138,14 +153,14 @@ export function roundWords(list) {
     if (lvl === 1) {
       return boxStep(w, { prompt: model(w), speak: [W(w), 'Schreib das Wort ab!'], cands: letterCands(), after });
     }
-    return boxStep(w, {
+    return freeStep(w, {
       prompt: `<div class="p-hear">👂</div>`,
       speak: ['Ansage:', W(w), recKeys.has(wordKey(w)) ? '' : sylSpeech(hyph) + '.'],
       cands: letterCands(),
       after,
     });
   });
-  return { id: 'words:' + list.id, title: list.title, icon: '📝', steps, finish: () => {} };
+  return { id: 'words:' + list.id, title: ansage ? list.title + ' – Probe' : list.title, icon: ansage ? '🎧' : '📝', steps, finish: () => {} };
 }
 
 // ---------------------------------------------------------------- Silben

@@ -374,3 +374,9 @@ svg.gt { display: inline-block; vertical-align: middle; width: auto; }
 .rchip { padding: 8px 14px; border-radius: 12px; background: #fff; border: 2px solid var(--line); font-size: 18px; font-weight: 700; color: #6b789c; }
 .rchip.done { background: #c8f3dc; border-color: var(--go); color: #17834f; }
 .rchip.cur { outline: 3px solid var(--pri); }
+
+/* ---------- Lernwörter: Üben / Ansage-Probe ---------- */
+.card.list:active { transform: none; box-shadow: var(--shadow); }
+.list-btns { display: flex; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.list-btns .btn { font-size: 22px; min-height: 56px; }
+.list-btns .btn.ghost { border: 2px solid var(--line); }

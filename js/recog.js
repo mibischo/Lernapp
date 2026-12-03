@@ -231,6 +231,67 @@ export function checkChar(strokes, expected, candidates, strict = 1) {
   return { ok: true, d: exp.d };
 }
 
+/**
+ * Prüft ein frei auf die Zeile geschriebenes Wort (ohne Kästchen).
+ * Die Striche werden von links nach rechts so auf die erwarteten Buchstaben verteilt,
+ * dass sie insgesamt am besten passen; danach wird jeder Buchstabe einzeln geprüft.
+ * -> {ok, bad: [Positionen der Buchstaben, die nicht stimmen]}
+ */
+export function checkWord(strokes, word, candidates, strict = 1) {
+  const chars = [...word];
+  const n = chars.length;
+  const ss = strokes.filter((st) => st.length)
+    .map((st) => ({ st, b: bbox([st]) }))
+    .sort((p, q) => (p.b.x0 + p.b.x1) - (q.b.x0 + q.b.x1))
+    .map((o) => o.st);
+  const m = ss.length;
+  if (m < n || m > n * 4) return { ok: false, bad: chars.map((_, i) => i) };
+  const MAXG = 4; // höchstens so viele Striche pro Buchstabe
+  const memo = new Map();
+  // Striche, zwischen denen eine deutliche Lücke liegt, gehören nicht zum selben Buchstaben
+  const boxes = ss.map((st) => bbox([st]));
+  const GAP = 20;
+  const together = (i, j) => {
+    let right = boxes[i].x1;
+    for (let q = i + 1; q < j; q++) {
+      if (boxes[q].x0 - right > GAP) return false;
+      right = Math.max(right, boxes[q].x1);
+    }
+    return true;
+  };
+  const cost = (i, j, k) => {
+    const key = i + ',' + j + ',' + k;
+    if (!memo.has(key)) {
+      if (!together(i, j)) { memo.set(key, Infinity); return Infinity; }
+      const r = classify(ss.slice(i, j), [chars[k]]);
+      memo.set(key, r.length ? r[0].d : Infinity);
+    }
+    return memo.get(key);
+  };
+  // best[k][j]: kleinste Summe, wenn die ersten j Striche die ersten k Buchstaben bilden
+  const best = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(Infinity));
+  const from = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(-1));
+  best[0][0] = 0;
+  for (let k = 1; k <= n; k++) {
+    for (let j = k; j <= m - (n - k); j++) {
+      for (let i = Math.max(k - 1, j - MAXG); i < j; i++) {
+        if (best[k - 1][i] === Infinity) continue;
+        const c = best[k - 1][i] + cost(i, j, k - 1);
+        if (c !== Infinity && c < best[k][j]) { best[k][j] = c; from[k][j] = i; }
+      }
+    }
+  }
+  if (best[n][m] === Infinity) return { ok: false, bad: chars.map((_, i) => i) };
+  const bad = [];
+  let j = m;
+  for (let k = n; k >= 1; k--) {
+    const i = from[k][j];
+    if (!checkChar(ss.slice(i, j), chars[k - 1], candidates, strict).ok) bad.unshift(k - 1);
+    j = i;
+  }
+  return { ok: bad.length === 0, bad };
+}
+
 // ---------------------------------------------------------------- Zahlen
 
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];

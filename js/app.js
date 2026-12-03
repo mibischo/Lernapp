@@ -365,14 +365,15 @@ views.lists = () => {
   const up = upcomingList();
   const lists = [...state.lists].filter((l) => l.words.length).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   app.innerHTML = page('Lernwörter', lists.length ? `<div class="lists">${lists.map((l) => `
-    <button class="card list ${up && up.id === l.id ? 'next' : ''}" data-id="${l.id}">
+    <div class="card list ${up && up.id === l.id ? 'next' : ''}">
       <div class="list-h"><b>${esc(l.title)}</b><span>${up && up.id === l.id ? '📅 ' : ''}${niceDate(l.date)}</span></div>
       <div class="list-w">${l.words.map((w) => `<span class="lw">${textSVG(plain(w), { em: 1, sw: 16 })}${stars3(item('W:' + plain(w)).lvl)}</span>`).join('')}</div>
-    </button>`).join('')}</div><p class="legend">★ nachspuren · ★★ abschreiben · ★★★ Ansage</p>`
+      <div class="list-btns"><button class="btn ghost lgo" data-id="${l.id}">✏️ Üben</button><button class="btn go lgo" data-id="${l.id}" data-a="1">🎧 Ansage-Probe</button></div>
+    </div>`).join('')}</div><p class="legend">★ nachspuren · ★★ abschreiben · ★★★ Ansage auf leerer Zeile. Bei der Ansage-Probe kommen alle Wörter nach Gehör.</p>`
     : '<p class="legend">Noch keine Lernwörter. Im Eltern-Bereich (Zahnrad) können Listen angelegt werden.</p>');
   bindBack();
-  app.querySelectorAll('.list').forEach((b) => {
-    b.onclick = () => { sfx.tap(); start(() => roundWords(state.lists.find((l) => l.id === b.dataset.id))); };
+  app.querySelectorAll('.lgo').forEach((b) => {
+    b.onclick = () => { sfx.tap(); start(() => roundWords(state.lists.find((l) => l.id === b.dataset.id), !!b.dataset.a)); };
   });
 };
 
