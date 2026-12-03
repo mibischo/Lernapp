@@ -463,3 +463,6 @@ body.in-game #upd { display: none; }
 .u-new { width: 240px; animation: hatch .8s both; }
 .u-new svg { width: 100%; height: auto; max-height: 200px; }
 .u-word { font-size: 34px; font-weight: 800; }
+.azbox { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 2px dashed var(--line); border-radius: 16px; }
+.azbox[hidden] { display: none; }
+.azbtns { display: flex; gap: 10px; flex-wrap: wrap; }

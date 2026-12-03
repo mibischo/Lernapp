@@ -5,7 +5,7 @@ import {
 } from './store.js';
 import { initSync, syncNow, syncStatus, onSync, connect, disconnect, forgetProfile } from './sync.js';
 import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
-import { VOICES, engineMB, chosenVoice, useStimme, stimmeInfo, onStimme, setWarmList, startWarm } from './stimme.js';
+import { VOICES, AZURE_VOICES, engineMB, chosenVoice, useStimme, stimmeInfo, onStimme, setWarmList, startWarm, toJob, azureConf, setAzureConf, exportPack, importPack } from './stimme.js';
 import { textSVG, hasGlyph } from './glyphs.js';
 import { ADVENT, DOOR_ORDER, adv, adventDay, adventSeason, adventStatus, canOpen, openDoor, credits, readyDoor, roundsToNext } from './advent.js';
 import { unlockState, unlockNext, anlaut } from './unlock.js';
@@ -116,7 +116,7 @@ function start(makeRound, keepSession = false) {
 
 /** Silben und Wörter, die im Hintergrund vorgesprochen und gespeichert werden (zuerst die Lernwörter). */
 function warmJobs() {
-  const job = (p, speed = 0.9) => (p.ipa ? { ipa: p.ipa, speed: p.speed || speed } : { text: p.text, speed: p.speed || speed });
+  const job = (p, speed = 0.9) => toJob(p, speed);
   const jobs = [];
   for (const l of state.lists) {
     for (const w of l.words) {
@@ -907,9 +907,16 @@ views.parents = () => {
       <label class="chk"><input id="p-pen" type="checkbox" ${s.penOnly ? 'checked' : ''}> Nur der Stift schreibt (Handballen wird ignoriert, sobald ein Stift erkannt wurde)</label>
       <label class="chk"><input id="p-voice" type="checkbox" ${s.voice ? 'checked' : ''}> Sprachausgabe (Anweisungen und Ansage vorlesen)</label>
       <label class="chk"><input id="p-sound" type="checkbox" ${s.sound ? 'checked' : ''}> Töne</label>
-      <label>Natürliche Stimme <select id="p-stimme"><option value="">aus (Stimme vom Tablet)</option>${VOICES.map((v) => opt(v.id, chosenVoice(), `${v.name} – ca. ${v.mb} MB`)).join('')}</select></label>
+      <label>Stimme <select id="p-stimme"><option value="">Stimme vom Tablet</option>${opt('azure', chosenVoice(), 'KI-Stimme von Microsoft (Azure) – empfohlen')}<optgroup label="Offline-Stimmen (einfacher)">${VOICES.map((v) => opt(v.id, chosenVoice(), `${v.name} – ca. ${v.mb} MB`)).join('')}</optgroup></select></label>
+      <div id="p-az" class="azbox" ${chosenVoice() === 'azure' ? '' : 'hidden'}>
+        <label>KI-Stimme <select id="p-azv">${AZURE_VOICES.map((v) => opt(v.id, azureConf().voice, v.name)).join('')}</select></label>
+        <label>Schlüssel <input id="p-azk" type="password" autocomplete="off" placeholder="nur zum Erzeugen nötig" value="${esc(azureConf().key)}"></label>
+        <label>Region <input id="p-azr" type="text" autocomplete="off" autocapitalize="off" value="${esc(azureConf().region)}"></label>
+        <p class="hint">Mit Schlüssel erzeugt die App alle Silben, Wörter und Ansagen einmal (das Gratis-Kontingent erlaubt nur wenige pro Minute, beim ersten Mal also eine Weile offen lassen) und speichert sie. Neue Lernwörter kommen automatisch dazu, wenn das Gerät online ist. Als Stimm-Paket exportiert, läuft alles auf dem Tablet auch ohne Schlüssel und ohne Internet. Schlüssel: portal.azure.com → Ressource „Speech“ anlegen (Tarif F0 ist gratis) → „Schlüssel und Endpunkt“ → Schlüssel 1 und Region (z. B. westeurope). Der Schlüssel bleibt nur auf diesem Gerät.</p>
+        <div class="azbtns"><button class="btn ghost" id="p-azexp">📦 Stimm-Paket exportieren</button><button class="btn ghost" id="p-azimp">📥 Stimm-Paket importieren</button><input id="p-azfile" type="file" accept=".dinostimme,application/octet-stream" hidden></div>
+      </div>
       <p class="hint" id="p-stimmeinfo"></p>
-      <p class="hint">Die natürliche Stimme läuft direkt am Tablet, auch ohne Internet. Beim ersten Einschalten werden einmalig ca. ${engineMB} MB plus die Stimme geladen (am besten im WLAN). Danach bereitet sie Silben und Wörter im Hintergrund vor. Silben, Umlaute und das Sprechen in Silben klingen damit wie vorgelesen.</p>
+      <p class="hint" id="p-piperinfo" ${VOICES.some((v) => v.id === chosenVoice()) ? '' : 'hidden'}>Die Offline-Stimmen laufen direkt am Tablet. Beim ersten Einschalten werden einmalig ca. ${engineMB} MB plus die Stimme geladen (am besten im WLAN).</p>
       <label>Stimme vom Tablet <select id="p-voicesel"><option value="">automatisch (beste verfügbare)</option>${germanVoices().map((v) => `<option value="${esc(v.name)}" ${v.name === s.voiceName ? 'selected' : ''}>${esc(v.name)}${v.localService ? '' : ' (online)'}</option>`).join('')}</select></label>
       <button class="btn ghost" id="p-test">🔊 Sprachausgabe testen</button>
       <p class="hint">Die Stimme vom Tablet wird verwendet, solange die natürliche Stimme aus ist oder noch lädt. Natürlichere Tablet-Stimmen: Android-Einstellungen → Bedienungshilfen → Sprachausgabe → Zahnrad bei „Google Sprachdienste“ → Sprachdaten installieren → Deutsch, dort eine andere Stimme wählen und laden. Danach hier testen.</p>
@@ -970,9 +977,13 @@ views.parents = () => {
     const el = $('#p-stimmeinfo');
     if (!el) return;
     const i = stimmeInfo();
+    const az = i.provider === 'azure';
     el.textContent = i.status === 'loading' ? `Wird geladen … ${Math.round(i.progress * 100)} %`
       : i.status === 'error' ? `Fehler: ${i.error} – bis dahin spricht die Stimme vom Tablet.`
-        : i.status === 'ready' ? (i.warm.total && i.warm.done < i.warm.total ? `Bereit ✓ · Silben und Wörter werden vorbereitet: ${i.warm.done} von ${i.warm.total}` : 'Bereit ✓')
+        : i.status === 'ready' ? (az && i.error ? `⚠️ ${i.error} ` : '')
+          + (i.warm.total && i.warm.done < i.warm.total
+            ? `${az ? '' : 'Bereit ✓ · '}Silben, Wörter und Ansagen fertig: ${i.warm.done} von ${i.warm.total}${az && !azureConf().key ? ' – Fehlendes spricht die Tablet-Stimme (Schlüssel eintragen oder vollständiges Paket importieren)' : ''}`
+            : 'Bereit ✓ – alles fertig')
           : '';
   };
   stimmeTxt();
@@ -985,7 +996,41 @@ views.parents = () => {
     if (r && !wasReady) testVoice();
     wasReady = r;
   });
-  $('#p-stimme').onchange = (e) => { wasReady = false; useStimme(e.target.value); stimmeTxt(); };
+  $('#p-stimme').onchange = (e) => {
+    wasReady = false;
+    $('#p-az').hidden = e.target.value !== 'azure';
+    $('#p-piperinfo').hidden = !VOICES.some((v) => v.id === e.target.value);
+    useStimme(e.target.value);
+    stimmeTxt();
+  };
+  $('#p-azv').onchange = (e) => { wasReady = false; setAzureConf({ voice: e.target.value }); stimmeTxt(); };
+  $('#p-azk').onchange = (e) => { wasReady = false; setAzureConf({ key: e.target.value.trim() }); stimmeTxt(); };
+  $('#p-azr').onchange = (e) => { wasReady = false; setAzureConf({ region: e.target.value.trim().toLowerCase().replace(/\s+/g, '') }); stimmeTxt(); };
+  $('#p-azexp').onclick = async () => {
+    const blob = await exportPack();
+    if (!blob) { $('#p-stimmeinfo').textContent = 'Noch nichts erzeugt – zuerst Schlüssel eintragen und warten, bis Silben und Wörter fertig sind.'; return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Dino-Stimme ${azureConf().voice.split('-')[2].replace('Neural', '')}.dinostimme`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  };
+  $('#p-azimp').onclick = () => $('#p-azfile').click();
+  $('#p-azfile').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    $('#p-stimmeinfo').textContent = 'Paket wird eingelesen …';
+    try {
+      const n = await importPack(f);
+      views.parents();
+      const el = $('#p-stimmeinfo');
+      if (el) el.textContent = `Paket eingelesen: ${n} Silben, Wörter und Ansagen.`;
+      testVoice();
+    } catch (err) {
+      $('#p-stimmeinfo').textContent = 'Fehler: ' + (err.message || err);
+    }
+  };
   const testVoice = () => say(['Hallo! Ich bin der Lern-Dino.', 'Ansage:', W('Lama'), SY(['La', 'ma']), 'Und jetzt Silben:', ...['ru', 'mu', 'la', 'so', 'wi', 'am'].map(S)]);
   $('#p-test').onclick = () => {
     testVoice();

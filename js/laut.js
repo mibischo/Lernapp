@@ -114,11 +114,14 @@ export function sylIPA(syl, ctx = {}) {
   return out;
 }
 
-/** Lautschrift für ein Wort, Silbe für Silbe mit kurzen Pausen: ["Ba","na","ne"] -> "ˈbɑː, ˈnɑː, ˈnə." */
-export function syllablesIPA(syls) {
+/** Silben mit ihrer Lautschrift: ["Ba","na","ne"] -> [["Ba","bɑː"], ["na","nɑː"], ["ne","nə"]] */
+export function sylPairs(syls) {
   const word = syls.join('').toLowerCase();
-  return syls.map((s, i) => 'ˈ' + sylIPA(s, { i, n: syls.length, prev: i ? syls[i - 1].toLowerCase() : '', next: (syls[i + 1] || '').toLowerCase(), word })).join(', ') + '.';
+  return syls.map((s, i) => [s, sylIPA(s, { i, n: syls.length, prev: i ? syls[i - 1].toLowerCase() : '', next: (syls[i + 1] || '').toLowerCase(), word })]);
 }
+
+/** Lautschrift für ein Wort, Silbe für Silbe mit kurzen Pausen: ["Ba","na","ne"] -> "ˈbɑː, ˈnɑː, ˈnə." */
+export const syllablesIPA = (syls) => sylPairs(syls).map(([, p]) => 'ˈ' + p).join(', ') + '.';
 
 /** Lautschrift einer einzelnen Silbe zum Vorsprechen: "mu" -> "ˈmuː." */
 export const syllableIPA = (syl) => 'ˈ' + sylIPA(syl) + '.';

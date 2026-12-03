@@ -16,7 +16,15 @@ Kein Build-Schritt, keine Abhängigkeiten, keine Server-Daten: Alles wird nur lo
 2. Menü ⋮ → **App installieren** (bzw. „Zum Startbildschirm hinzufügen")
 3. Danach läuft die App im Vollbild und auch ohne Internet.
 
-## Natürliche Stimme
+## KI-Stimme (Microsoft Azure) und Stimm-Paket
+
+Im Eltern-Bereich „Stimme“ → „KI-Stimme von Microsoft (Azure)“. Mit Schlüssel und Region einer Azure-Ressource „Speech“
+(Tarif F0 ist gratis) erzeugt die App alle Silben, Wörter und Ansagen per SSML; Silben, silbenweises Sprechen und Selbstlaute
+werden als Lautschrift (`<phoneme alphabet="ipa">`) geschickt und klingen dadurch genau. Alles wird als MP3 in der IndexedDB
+gespeichert und kann als `.dinostimme`-Paket exportiert und auf einem anderen Gerät ohne Schlüssel und offline importiert werden.
+Der Schlüssel bleibt nur auf dem Gerät (nicht im Paket, nicht in der Sicherung).
+
+## Natürliche Stimme (offline)
 
 Im Eltern-Bereich unter „Stift & Ton“ lässt sich eine natürliche Stimme einschalten ([Piper](https://github.com/rhasspy/piper),
 läuft komplett im Browser, auch offline). Beim ersten Einschalten werden die Engine (`vendor/`, ca. 34 MB) und das Stimm-Modell

@@ -1,7 +1,7 @@
 // Töne (ohne Dateien, direkt erzeugt) und Sprachausgabe.
 import { state } from './store.js';
 import { recKeys, getRec } from './rec.js';
-import { synth, stimmeReady } from './stimme.js';
+import { synth, stimmeReady, toJob } from './stimme.js';
 
 let ctx = null;
 function ac() {
@@ -129,7 +129,7 @@ export async function say(input, opts = {}) {
   const speed = opts.rate || 0.9;
   // Natürliche Stimme: alle Teile gleich in Auftrag geben, damit sie ohne Pause hintereinander kommen
   const own = (p) => p.rec && state.settings.ownVoice !== false && recKeys.has(p.rec);
-  const job = (p) => (p.ipa ? { ipa: p.ipa, speed: p.speed || speed } : p.text ? { text: p.text, speed: p.speed || speed } : null);
+  const job = (p) => toJob(p, speed);
   const audio = parts.map((p) => (stimmeReady() && !own(p) && job(p) ? synth(job(p)) : null));
   for (let i = 0; i < parts.length; i++) {
     if (my !== seqNo) return;
