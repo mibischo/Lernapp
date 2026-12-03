@@ -21,6 +21,10 @@ const defaults = () => ({
     mathInput: 'pen',
     voice: true,
     sound: true,
+    adventOn: true, // Adventkalender im Dezember zeigen
+    adventRounds: 3, // Runden pro Türchen
+    selfUnlock: 0, // so viele Buchstaben darf das Kind pro Zeitraum selbst freischalten (0 = aus)
+    selfPeriod: 'week', // day | week | month
   },
   lists: [
     { id: 'a1', title: '1. Ansage', date: '2026-11-26', words: ['Su-si', 'La-ma', 'Ma-ma', 'Ma-mi', 'O-ma', 'O-mi'] },
@@ -31,6 +35,8 @@ const defaults = () => ({
   egg: 0,
   stickers: [],
   placed: {}, // eingeklebte Sticker: {Nummer: {p: Seite, x, y}}
+  advent: null, // Adventkalender: {y: Jahr, open: {Tür: Datum}, tree: {Tür: {x, y}}}
+  unlocks: [], // selbst freigeschaltete Buchstaben: [{id, d: Datum}]
   days: {},
   played: {},
 });
@@ -137,7 +143,7 @@ export function importProfile(data) {
 
 export function resetProgress() {
   const d = defaults();
-  Object.assign(state, { items: d.items, stars: 0, egg: 0, stickers: [], placed: {}, days: {}, played: {} });
+  Object.assign(state, { items: d.items, stars: 0, egg: 0, stickers: [], placed: {}, days: {}, played: {}, advent: null, unlocks: [] });
   save();
 }
 

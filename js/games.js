@@ -299,17 +299,36 @@ const detectiveStep = (w, first) => async (ctx) => {
   const erase = ctx.main.querySelector('.erase');
   erase.style.visibility = 'visible';
   let fails = 0;
+  let idle = 0;
   await new Promise((res) => {
+    const wrong = () => {
+      ctx.mistakes++;
+      fails++;
+      sfx.no();
+      shake(stage);
+      setTimeout(() => ink.clear(), 450);
+      // Hilfe: gestrichelte Bögen zum Nachfahren
+      gArcs.innerHTML = ranges.map(([a, b]) => `<path d="M${a} 245 Q${(a + b) / 2} ${245 + Math.min(110, (b - a) * 0.6)} ${b} 245" class="arc-hint"/>`).join('');
+      if (fails === 1) ctx.say(['Mach für jede Silbe einen eigenen Bogen:', SY(w.syl)]);
+    };
+    canvas.addEventListener('pointerdown', () => clearTimeout(idle));
     const ink = new InkPad(canvas, {
       color: '#3a86ff',
       width: Math.max(4, 10 * U),
       onStroke: () => {
-        const arcs = ink.strokes.map((s) => bbox([s.pts.map(([x, y]) => [x / U, y / U - 50])]));
-        if (arcs.some((a) => a.w < 25)) { ink.strokes = ink.strokes.filter((s, i) => arcs[i].w >= 25); ink.redraw(); return; }
-        if (arcs.length < ranges.length) return;
+        clearTimeout(idle);
+        // Mehrere Bögen in einem Zug (∪∪) in einzelne Bögen teilen
+        const arcs = ink.strokes.flatMap((s) => splitArcs(s.pts.map(([x, y]) => [x / U, y / U - 50]))).map((pts) => bbox([pts]));
+        if (arcs.some((a) => a.w < 25)) { ink.strokes = ink.strokes.filter((st) => bbox([st.pts.map(([x, y]) => [x / U, y / U])]).w >= 25); ink.redraw(); }
+        const big = arcs.filter((a) => a.w >= 25);
+        if (big.length < ranges.length) {
+          // Kind hört auf, bevor alle Bögen da sind: nach einer Pause Rückmeldung geben, statt stumm zu warten
+          if (big.length) idle = setTimeout(wrong, 2500);
+          return;
+        }
         const used = new Set();
-        const ok = arcs.length === ranges.length && ranges.every(([a, b]) => {
-          const k = arcs.findIndex((r, i) => {
+        const ok = big.length === ranges.length && ranges.every(([a, b]) => {
+          const k = big.findIndex((r, i) => {
             if (used.has(i)) return false;
             const over = Math.min(r.x1, b) - Math.max(r.x0, a);
             const outside = Math.max(0, a - 24 - r.x0) + Math.max(0, r.x1 - (b + 24));
@@ -324,22 +343,44 @@ const detectiveStep = (w, first) => async (ctx) => {
           stage.classList.add('ok');
           sfx.ok();
           res();
-        } else {
-          ctx.mistakes++;
-          fails++;
-          sfx.no();
-          shake(stage);
-          setTimeout(() => ink.clear(), 450);
-          // Hilfe: gestrichelte Bögen zum Nachfahren
-          if (fails >= 1) gArcs.innerHTML = ranges.map(([a, b]) => `<path d="M${a} 245 Q${(a + b) / 2} ${245 + Math.min(110, (b - a) * 0.6)} ${b} 245" class="arc-hint"/>`).join('');
-        }
+        } else wrong();
       },
     });
-    erase.onclick = () => { sfx.tap(); ink.clear(); };
+    erase.onclick = () => { sfx.tap(); clearTimeout(idle); ink.clear(); };
   });
+  clearTimeout(idle);
   ctx.say([W(w.word)]);
   await wait(900);
 };
+
+/**
+ * Ein Strich mit mehreren Bögen hintereinander (∪∪∪) wird an den Hochpunkten zwischen den Bögen geteilt.
+ * pts: [[x, y], ...] (y wächst nach unten)
+ */
+function splitArcs(pts) {
+  if (pts.length < 6) return [pts];
+  const out = [];
+  let start = 0;
+  let low = 0; // tiefster Punkt (größtes y) seit start
+  for (let i = 1; i < pts.length - 1; i++) {
+    if (pts[i][1] > pts[low][1]) low = i;
+    // Hochpunkt: deutlich über dem Tiefpunkt davor und danach geht es wieder deutlich hinunter
+    if (low > start && pts[low][1] - pts[i][1] > 30) {
+      let j = i;
+      while (j < pts.length - 1 && pts[j + 1][1] <= pts[j][1]) j++; // bis ganz oben
+      let k = j;
+      while (k < pts.length - 1 && pts[k + 1][1] >= pts[k][1] - 1) k++;
+      if (pts[k][1] - pts[j][1] > 30) {
+        out.push(pts.slice(start, j + 1));
+        start = j;
+        low = j;
+        i = j;
+      }
+    }
+  }
+  out.push(pts.slice(start));
+  return out.filter((p) => p.length > 2);
+}
 
 export function roundDetektiv() {
   const words = shuffle(detectiveWords()).slice(0, 4);

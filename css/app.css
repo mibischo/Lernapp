@@ -418,3 +418,48 @@ body.in-game #upd { display: none; }
 .parents .row { display: flex; gap: 10px; flex-wrap: wrap; }
 .parents input[type=password] { padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font-size: 18px; min-width: 280px; }
 .parents a { color: var(--pri); font-weight: 800; }
+
+/* ---------- Adventkalender & Christbaum ---------- */
+.advbanner { width: 100%; display: flex; align-items: center; gap: 14px; margin: 14px 0 0; padding: 12px 18px; border-radius: var(--r); text-align: left;
+  background: linear-gradient(135deg, #b3122e, #e63946); color: #fff; box-shadow: 0 6px 0 #8a0f24; }
+.advbanner:active { transform: translateY(4px); box-shadow: none; }
+.advbanner .adv-i { font-size: 46px; line-height: 1; }
+.advbanner b { display: block; font-size: 24px; }
+.advbanner small { font-size: 17px; font-weight: 700; opacity: .95; }
+.advbanner .adv-door { margin-left: auto; min-width: 62px; height: 62px; border-radius: 14px; background: #fff3; display: grid; place-items: center; font-size: 30px; font-weight: 900; }
+.advbanner.ready .adv-door { background: var(--sun); color: var(--ink); animation: pulse 1s ease-in-out infinite; }
+.adv-status { text-align: center; font-size: 22px; font-weight: 800; margin: 0 0 12px; }
+.advcal { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; padding: 14px; border-radius: 26px; border: 6px solid #fff; box-shadow: var(--shadow);
+  background: radial-gradient(circle at 15% 20%, #fff 0 .5%, transparent .6%), radial-gradient(circle at 60% 10%, #fff 0 .4%, transparent .5%), radial-gradient(circle at 85% 70%, #fff 0 .5%, transparent .6%), linear-gradient(160deg, #123a6b, #1f5f8b); }
+.door { aspect-ratio: 1; border-radius: 14px; font-size: clamp(26px, 5vmin, 44px); font-weight: 900; color: #fff; border: 3px dashed #ffffff90; perspective: 400px;
+  background: linear-gradient(135deg, #c1121f, #e85d04); box-shadow: 0 4px 0 rgba(0, 0, 0, .25); display: grid; place-items: center; }
+.door:nth-child(3n) { background: linear-gradient(135deg, #2d6a4f, #40916c); }
+.door:nth-child(4n+1) { background: linear-gradient(135deg, #7b2cbf, #c77dff); }
+.door.big { background: linear-gradient(135deg, #f4a100, #ffd166); color: #7a3e00; }
+.door.later { opacity: .55; filter: saturate(.5); }
+.door.ready { outline: 5px solid var(--sun); animation: pulse 1.2s ease-in-out infinite; }
+.door.open { background: #fff; border: 3px solid #ffd166; }
+.door.open .d-stk { font-size: clamp(30px, 6vmin, 54px); line-height: 1; }
+.door.opening { animation: dooropen .7s ease-in forwards; transform-origin: left center; }
+@keyframes dooropen { to { transform: perspective(400px) rotateY(-100deg); opacity: .3; } }
+@media (max-width: 800px) { .advcal { grid-template-columns: repeat(6, 1fr); } }
+.adv-btns { display: flex; justify-content: center; margin-top: 16px; }
+.adv-pop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px; background: rgba(18, 40, 80, .55); }
+.adv-big { font-size: 140px; line-height: 1; animation: hatch .7s both; }
+.res-door { font-size: 22px; font-weight: 800; background: #b3122e; color: #fff; border-radius: 16px; padding: 12px 18px; box-shadow: 0 5px 0 #8a0f24; animation: pulse 1.2s ease-in-out infinite; }
+.book.xmas { background: radial-gradient(circle at 12% 18%, #fff 0 .5%, transparent .6%), radial-gradient(circle at 80% 12%, #fff 0 .4%, transparent .5%), radial-gradient(circle at 90% 45%, #fff 0 .5%, transparent .6%), radial-gradient(circle at 8% 55%, #fff 0 .4%, transparent .5%), linear-gradient(#0f2a55 0 82%, #eef4ff 82% 100%); }
+.tree-svg { position: absolute; inset: 2% 0 4%; width: 100%; height: 94%; pointer-events: none; }
+.tree-svg .lights circle { fill: #ffe066; opacity: .35; }
+.book.lit .tree-svg .lights circle { opacity: 1; animation: blink 1.4s ease-in-out infinite; }
+.book.xmas .stick, .stick.xs { font-size: clamp(34px, 6vmin, 62px); }
+.book.xmas .book-hint { top: auto; bottom: 22%; }
+
+/* ---------- Selbst freischalten ---------- */
+.card.unlock { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; border: 3px dashed var(--line); box-shadow: none; }
+.card.unlock .u-gift { font-size: 54px; line-height: 1; }
+.card.unlock b { font-size: 19px; }
+.card.unlock small { font-size: 14px; font-weight: 700; color: #8390b3; }
+.card.unlock.ready { border-color: var(--sun); background: #fff8e1; box-shadow: var(--shadow); animation: wobble 1.4s ease-in-out infinite; }
+.u-new { width: 240px; animation: hatch .8s both; }
+.u-new svg { width: 100%; height: auto; max-height: 200px; }
+.u-word { font-size: 34px; font-weight: 800; }

@@ -7,6 +7,8 @@ import { initSync, syncNow, syncStatus, onSync, connect, disconnect, forgetProfi
 import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
 import { VOICES, engineMB, chosenVoice, useStimme, stimmeInfo, onStimme, setWarmList, startWarm } from './stimme.js';
 import { textSVG, hasGlyph } from './glyphs.js';
+import { ADVENT, DOOR_ORDER, adv, adventDay, adventSeason, adventStatus, canOpen, openDoor, credits, readyDoor, roundsToNext } from './advent.js';
+import { unlockState, unlockNext, anlaut } from './unlock.js';
 import { initUpdates, checkForUpdate, applyUpdate, updateReady, appVersion, onUpdateChange } from './update.js';
 import { recKeys, recReady, putRec, delRec, sylKey, wordKey } from './rec.js';
 import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, BOOK_ORDER, forms, wordBank, syllables, syllabify, pick, shuffle } from './content.js';
@@ -42,7 +44,7 @@ function go(view, arg, push = true) {
 }
 window.addEventListener('popstate', () => {
   const v = location.hash.slice(1);
-  go(['letters', 'digits', 'lists', 'album', 'parents', 'who'].includes(v) && activeId() ? v : 'home', null, false);
+  go(['letters', 'digits', 'lists', 'album', 'parents', 'who', 'advent', 'tree'].includes(v) && activeId() ? v : 'home', null, false);
 });
 
 function confetti(chars = ['⭐', '🎉', '✨', '🎈']) {
@@ -258,6 +260,8 @@ views.home = () => {
   const lettersLvl = s.letters.reduce((a, l) => a + item('L:' + l).lvl, 0);
   const tile = (id, icon, label, sub, color) => `<button class="tile" data-go="${id}" style="--c:${color}"><span class="ti">${icon}</span><b>${label}</b><small>${sub}</small></button>`;
   const free = Object.fromEntries(freeGames());
+  const unl = unlockState();
+  const advOn = adventSeason();
   app.innerHTML = `
   <div class="home">
     <header class="top">
@@ -289,9 +293,12 @@ views.home = () => {
       </div>
     </section>
 
+    ${advOn ? `<button class="advbanner ${readyDoor() ? 'ready' : ''}" id="advent"><span class="adv-i">🎄</span>
+      <span><b>Adventkalender</b><small>${esc(adventStatus())}</small></span><span class="adv-door">${readyDoor() ? '🚪' : adventDay() ? adventDay() : '⭐'}</span></button>` : ''}
+
     <h2>Deutsch</h2>
     <div class="tiles">
-      ${tile('letters', '✏️', 'Buchstaben', `${lettersLvl} / ${s.letters.length * 3} ★`, '#ff6b6b')}
+      ${tile('letters', '✏️', 'Buchstaben', unl.state === 'ready' ? '🎁 Neuer Buchstabe!' : `${lettersLvl} / ${s.letters.length * 3} ★`, '#ff6b6b')}
       ${tile('lists', '📝', 'Lernwörter', 'Ansage üben', '#f59f00')}
       ${free.silben ? tile('silben', '🎈', 'Silben', 'hören & finden', '#3a86ff') : ''}
       ${free.detektiv ? tile('detektiv', '🔎', 'Detektiv', 'Piloten & Bögen', '#8338ec') : ''}
@@ -317,6 +324,7 @@ views.home = () => {
     start(session.shift(), true);
   };
   app.querySelector('#album').onclick = () => go('album');
+  if (advOn) app.querySelector('#advent').onclick = () => { sfx.tap(); go('advent'); };
   if (many) app.querySelector('#who').onclick = () => { sfx.tap(); go('who'); };
   app.querySelectorAll('.tile').forEach((b) => {
     b.onclick = () => {
@@ -481,11 +489,32 @@ function page(title, body) {
 const bindBack = () => { app.querySelector('#back').onclick = () => go('home'); };
 
 views.letters = () => {
+  const u = unlockState();
+  const lock = u.state === 'ready' ? '<button class="card letter unlock ready" id="unlock"><span class="u-gift">🎁</span><b>Neuer Buchstabe!</b><small>Tippen zum Auspacken</small></button>'
+    : u.state === 'practice' ? `<div class="card letter unlock"><span class="u-gift">🔒</span><b>Übe zuerst ${esc(forms(u.id)[0])}</b><small>ohne Fehler, dann gibt's einen neuen</small></div>`
+      : u.state === 'wait' ? `<div class="card letter unlock"><span class="u-gift">🔒</span><b>Neuer Buchstabe</b><small>wieder ${esc(u.when)}</small></div>` : '';
   app.innerHTML = page('Buchstaben', `<div class="grid">${state.settings.letters.map((L) => `
-    <button class="card letter" data-l="${L}">${textSVG(forms(L).join(L.length > 1 ? ' ' : ''), { em: L.length > 1 ? 0.62 : 1 })}${stars3(item('L:' + L).lvl)}</button>`).join('')}</div>
+    <button class="card letter" data-l="${L}">${textSVG(forms(L).join(L.length > 1 ? ' ' : ''), { em: L.length > 1 ? 0.62 : 1 })}${stars3(item('L:' + L).lvl)}</button>`).join('')}${lock}</div>
     <p class="legend">★ nachspuren · ★★ abschreiben · ★★★ auswendig</p>`);
   bindBack();
-  app.querySelectorAll('.letter').forEach((b) => { b.onclick = () => { sfx.tap(); start(() => roundLetter(b.dataset.l)); }; });
+  app.querySelectorAll('.letter[data-l]').forEach((b) => { b.onclick = () => { sfx.tap(); start(() => roundLetter(b.dataset.l)); }; });
+  const ub = app.querySelector('#unlock');
+  if (ub) ub.onclick = () => {
+    const id = unlockNext();
+    if (!id) return views.letters();
+    const [word, pic] = anlaut(id);
+    sfx.fanfare();
+    confetti(['🎁', '⭐', '✨', pic || '🎉']);
+    app.innerHTML = `<div class="result"><div class="res-card">
+      <div class="u-new">${textSVG(forms(id).join(id.length > 1 ? ' ' : ''), { em: id.length > 1 ? 0.62 : 1 })}</div>
+      <h1>Dein neuer Buchstabe!</h1>
+      ${word ? `<div class="u-word">${pic} ${esc(word)}</div>` : ''}
+      <div class="res-btns"><button class="btn go wide" id="try">Gleich üben ✏️</button><button class="btn ghost" id="later">Später</button></div>
+    </div></div>`;
+    say(word ? ['Super! Dein neuer Buchstabe.', W(word)] : 'Super! Dein neuer Buchstabe.');
+    app.querySelector('#try').onclick = () => { sfx.tap(); start(() => roundLetter(id)); };
+    app.querySelector('#later').onclick = () => { sfx.tap(); go('letters'); };
+  };
 };
 
 views.digits = () => {
@@ -589,6 +618,136 @@ views.album = () => {
   draw();
 };
 
+// ---------------------------------------------------------------- Adventkalender und Christbaum
+
+const MONTH_DAY = (d) => `${d}. Dezember`;
+
+views.advent = () => {
+  const a = adv();
+  const t = adventDay();
+  app.innerHTML = page('Adventkalender', `
+    <p class="adv-status" id="advst">${esc(adventStatus())}</p>
+    <div class="advcal">${DOOR_ORDER.map((d) => {
+    const open = a.open[d];
+    const cls = open ? 'open' : d <= t ? (canOpen(d) ? 'ready' : 'due') : 'later';
+    return `<button class="door ${cls} ${d === 24 ? 'big' : ''}" data-d="${d}">${open ? `<span class="d-stk">${ADVENT[d - 1][0]}</span>` : `<span class="d-num">${d}</span>`}</button>`;
+  }).join('')}</div>
+    <div class="adv-btns"><button class="btn go wide" id="tree">🎄 Zum Christbaum</button></div>`);
+  bindBack();
+  app.querySelector('#tree').onclick = () => { sfx.tap(); go('tree'); };
+  app.querySelectorAll('.door').forEach((b) => {
+    b.onclick = () => {
+      const d = Number(b.dataset.d);
+      if (a.open[d]) { sfx.tap(); say(ADVENT[d - 1][1]); return; }
+      if (d > t) { sfx.no(); say(`Das Türchen ${d} ist erst am ${MONTH_DAY(d)} dran.`); shake(b); return; }
+      if (!canOpen(d)) {
+        sfx.no();
+        shake(b);
+        const n = roundsToNext();
+        say(n ? `Mach noch ${n === 1 ? 'eine Runde' : n + ' Runden'}, dann darfst du ein Türchen aufmachen!` : 'Für heute sind alle Türchen offen. Morgen geht es weiter!');
+        return;
+      }
+      openDoor(d);
+      const [emo, name] = ADVENT[d - 1];
+      b.classList.add('opening');
+      sfx.fanfare();
+      setTimeout(() => {
+        confetti([emo, '⭐', '❄️']);
+        app.querySelector('.page').insertAdjacentHTML('beforeend', `<div class="adv-pop"><div class="res-card">
+          <div class="adv-big">${emo}</div><h1>${esc(name)}!</h1>
+          <div class="res-btns"><button class="btn go wide" id="hang">An den Christbaum hängen 🎄</button><button class="btn ghost" id="stay">Später</button></div></div></div>`);
+        say(`Türchen ${d}: ${name}!`);
+        app.querySelector('#hang').onclick = () => { sfx.tap(); go('tree'); };
+        app.querySelector('#stay').onclick = () => { sfx.tap(); views.advent(); };
+      }, 700);
+    };
+  });
+};
+
+function shake(el) {
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+}
+
+const TREE_SVG = `<svg class="tree-svg" viewBox="0 0 100 120" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+  <rect x="44" y="100" width="12" height="14" rx="2" fill="#8a5a2b"/>
+  <polygon points="50,6 22,44 34,44 14,72 30,72 6,104 94,104 70,72 86,72 66,44 78,44" fill="#2f8f4e"/>
+  <polygon points="50,6 22,44 34,44 14,72 30,72 6,104 50,104" fill="#287c43"/>
+  <g class="lights">${[[40, 34], [58, 40], [30, 60], [50, 56], [68, 64], [22, 92], [42, 86], [62, 90], [80, 96]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="1.8" style="animation-delay:${(i % 4) * 0.35}s"/>`).join('')}</g>
+</svg>`;
+
+views.tree = () => {
+  const a = adv();
+  const opened = Object.keys(a.open).map(Number).sort((x, y) => x - y);
+  app.innerHTML = `
+  <div class="albumv">
+    <header class="bar"><button class="back" id="back" aria-label="Zurück">←</button><h1>Christbaum</h1>
+      <div class="ptabs">${adventDay() ? '<button class="ptab" id="cal" aria-label="Adventkalender">🚪</button>' : ''}</div></header>
+    <div class="book xmas" id="book">${TREE_SVG}</div>
+    <div class="tray" id="tray"></div>
+  </div>`;
+  bindBack();
+  const cal = app.querySelector('#cal');
+  if (cal) cal.onclick = () => { sfx.tap(); go('advent'); };
+  const book = app.querySelector('#book');
+  const tray = app.querySelector('#tray');
+
+  function draw() {
+    const on = opened.filter((d) => a.tree[d]);
+    book.classList.toggle('lit', on.length === 24);
+    book.querySelectorAll('.stick').forEach((el) => el.remove());
+    book.insertAdjacentHTML('beforeend', on.map((d) => `<span class="stick" data-i="${d}" style="left:${a.tree[d].x * 100}%;top:${a.tree[d].y * 100}%">${ADVENT[d - 1][0]}</span>`).join(''));
+    const hint = book.querySelector('.book-hint');
+    if (hint) hint.remove();
+    if (!on.length) book.insertAdjacentHTML('beforeend', `<p class="book-hint">${opened.length ? 'Häng deine Sticker an den Baum!' : 'Mach ein Türchen auf!'}</p>`);
+    const loose = opened.filter((d) => !a.tree[d]);
+    tray.innerHTML = loose.map((d) => `<span class="stick loose" data-i="${d}">${ADVENT[d - 1][0]}</span>`).join('')
+      + (!loose.length ? `<small class="tray-hint">${on.length === 24 ? 'Frohe Weihnachten! 🎄' : `${on.length} von 24 Stickern hängen am Baum.`}</small>` : '');
+    app.querySelectorAll('.stick').forEach((el) => { el.onpointerdown = (e) => drag(e, Number(el.dataset.i), el); });
+  }
+
+  function drag(e, d, el) {
+    e.preventDefault();
+    const ghost = document.createElement('span');
+    ghost.className = 'stick ghost xs';
+    ghost.textContent = ADVENT[d - 1][0];
+    document.body.appendChild(ghost);
+    el.style.visibility = 'hidden';
+    const sx = e.clientX, sy = e.clientY;
+    let moved = false;
+    const move = (ev) => {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) moved = true;
+      ghost.style.left = ev.clientX + 'px';
+      ghost.style.top = ev.clientY + 'px';
+    };
+    move(e);
+    const up = (ev) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      ghost.remove();
+      const r = book.getBoundingClientRect();
+      const inside = ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY < r.bottom;
+      if (!moved) say(ADVENT[d - 1][1]);
+      else if (ev.type === 'pointerup' && inside) {
+        a.tree[d] = { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height };
+        sfx.ok();
+        if (Object.keys(a.tree).length === 24) { sfx.fanfare(); confetti(['🎄', '⭐', '🎁', '❄️']); say('Wow! Dein Christbaum ist fertig. Frohe Weihnachten!'); }
+      } else if (ev.type === 'pointerup') {
+        delete a.tree[d];
+        sfx.tap();
+      }
+      save();
+      draw();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+  draw();
+};
+
 // ---------------------------------------------------------------- Runde spielen
 
 views.play = async (round) => {
@@ -629,7 +788,10 @@ views.play = async (round) => {
   }
   round.finish(ctx.mistakes);
   const stars = ctx.mistakes === 0 ? 3 : ctx.mistakes <= 2 ? 2 : 1;
-  showResult(round, finishRound(round.id.split(':')[0], stars));
+  const before = adventSeason() ? credits() : 0;
+  const res = finishRound(round.id.split(':')[0], stars);
+  res.door = adventSeason() && credits() > before && readyDoor();
+  showResult(round, res);
 };
 
 function showResult(round, res) {
@@ -645,6 +807,7 @@ function showResult(round, res) {
       <h1>${praise}</h1>
       <div class="res-stars">${[0, 1, 2].map((i) => `<span class="${i < res.stars ? 'on' : ''}" style="animation-delay:${0.25 + i * 0.3}s">★</span>`).join('')}</div>
       ${res.goalHit ? `<div class="res-goal">😊 Tagesziel geschafft! +${GOAL_BONUS} ⭐</div>` : ''}
+      ${res.door ? '<button class="res-door" id="door">🎄 Ein Türchen im Adventkalender ist frei! 🚪</button>' : ''}
       ${stk ? `<div class="res-stk"><div class="hatch"><span class="h-egg">🥚</span><span class="h-new">${stk[0]}</span></div><b>Neuer Sticker: ${esc(stk[1])}!</b></div>`
     : `<div class="res-egg"><span>🥚</span><span class="eggbar"><i style="width:${Math.min(100, (state.egg / EGG_COST) * 100)}%"></i></span><small>noch ${Math.max(0, EGG_COST - state.egg)} ⭐</small></div>`}
       <div class="res-btns">
@@ -657,12 +820,13 @@ function showResult(round, res) {
   sfx.star();
   setTimeout(() => {
     if (stk || res.goalHit) { sfx.fanfare(); confetti(stk ? [stk[0], '⭐', '🎉'] : undefined); }
-    say(stk ? `${praise} Ein neuer Sticker: ${stk[1]}!` : res.goalHit ? `${praise} Tagesziel geschafft!` : praise);
+    say([stk ? `${praise} Ein neuer Sticker: ${stk[1]}!` : res.goalHit ? `${praise} Tagesziel geschafft!` : praise, res.door ? 'Du darfst ein Türchen im Adventkalender aufmachen!' : '']);
   }, 900);
   const on = (id, fn) => { const b = app.querySelector('#' + id); if (b) b.onclick = () => { sfx.tap(); fn(); }; };
   on('next', () => start(session.shift(), true));
   on('home', () => go('home'));
   on('stick', () => go('album'));
+  on('door', () => go('advent'));
   on('again', () => { const g = freeGames(); start(pick(g)[1]); });
 }
 
@@ -705,6 +869,19 @@ views.parents = () => {
       <div class="chipsel">${GRAPHEMES.map((L) => `<button class="lchip ${s.letters.includes(L) ? 'on' : ''}" data-l="${L}">${forms(L)[0]}</button>`).join('')}</div>
       ${nextId ? `<button class="btn ghost" id="p-next">Als Nächstes im Buch: <b>${forms(nextId).join(' ')}</b> – jetzt freischalten</button>` : ''}
       <p class="hint">Reihenfolge im Buchstabenbuch: ${BOOK_ORDER.map((id) => forms(id)[0]).join(', ')}</p>
+    </section>
+
+    <section><h2>Selbst freischalten</h2>
+      <p class="hint">${esc(state.name || 'Das Kind')} darf neue Buchstaben selbst freischalten, immer der Reihe nach wie im Buchstabenbuch. Der zuletzt freigeschaltete muss zuerst einmal ohne Fehler geübt sein.</p>
+      <label>Neue Buchstaben <select id="p-self">${[[0, 'aus'], [1, '1'], [2, '2'], [3, '3'], [5, '5']].map(([v, l]) => opt(v, s.selfUnlock || 0, l)).join('')}</select>
+        pro <select id="p-selfper">${opt('day', s.selfPeriod, 'Tag')}${opt('week', s.selfPeriod, 'Woche')}${opt('month', s.selfPeriod, 'Monat')}</select></label>
+      ${(state.unlocks || []).length ? `<p class="hint">Selbst freigeschaltet: ${state.unlocks.map((u) => `${esc(forms(u.id)[0])} (${niceDate(u.d)})`).join(', ')}</p>` : ''}
+    </section>
+
+    <section><h2>Adventkalender</h2>
+      <label class="chk"><input id="p-adv" type="checkbox" ${s.adventOn !== false ? 'checked' : ''}> Adventkalender zeigen (1. Dezember bis 6. Jänner)</label>
+      <label>Runden pro Türchen <select id="p-advn">${[1, 2, 3, 4, 5, 6].map((n) => opt(n, s.adventRounds || 3, n)).join('')}</select></label>
+      <p class="hint">Verpasste Türchen lassen sich mit zusätzlichen Runden nachholen. Hinter jedem Türchen steckt ein Weihnachtssticker für den Christbaum.</p>
     </section>
 
     <section><h2>Lernwörter (Ansagen)</h2>
@@ -776,6 +953,10 @@ views.parents = () => {
   $('#p-newkid').onclick = () => go('setup', true, false);
   syncBox($('#p-sync'), (r) => { if (r.changed && current === 'parents') views.parents(); });
   set('#p-goal', 'change', (t) => { s.goal = Number(t.value); });
+  set('#p-self', 'change', (t) => { s.selfUnlock = Number(t.value); });
+  set('#p-selfper', 'change', (t) => { s.selfPeriod = t.value; });
+  set('#p-adv', 'change', (t) => { s.adventOn = t.checked; });
+  set('#p-advn', 'change', (t) => { s.adventRounds = Number(t.value); });
   set('#p-max', 'change', (t) => { s.mathMax = Number(t.value); });
   set('#p-in', 'change', (t) => { s.mathInput = t.value; });
   set('#p-minus', 'change', (t) => { s.minus = t.checked; });

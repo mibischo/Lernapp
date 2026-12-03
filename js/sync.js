@@ -93,8 +93,15 @@ export function merge(a, b) {
   const more = neu.stickers.length >= alt.stickers.length ? neu : alt;
   const placed = {};
   for (const [k, v] of Object.entries({ ...alt.placed, ...neu.placed })) if (Number(k) < more.stickers.length) placed[k] = v;
+  // Adventkalender: offene Türchen von beiden Geräten behalten
+  let advent = neu.advent || alt.advent || null;
+  if (neu.advent && alt.advent && neu.advent.y === alt.advent.y) {
+    advent = { y: neu.advent.y, open: { ...alt.advent.open, ...neu.advent.open }, tree: { ...alt.advent.tree, ...neu.advent.tree } };
+  }
+  const unlocks = [...(alt.unlocks || [])];
+  for (const u of neu.unlocks || []) if (!unlocks.some((x) => x.id === u.id)) unlocks.push(u);
   return {
-    ...neu, items, days, played, placed,
+    ...neu, items, days, played, placed, advent, unlocks,
     stars: Math.max(neu.stars, alt.stars),
     stickers: more.stickers,
     egg: neu.stickers.length === alt.stickers.length ? Math.max(neu.egg, alt.egg) : more.egg,

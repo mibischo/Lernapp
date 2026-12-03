@@ -1,7 +1,7 @@
 // Service Worker: App funktioniert offline. Alle Dateien einer Version liegen gemeinsam im Cache.
 // Eine neue Version wird im Hintergrund vollständig geladen und wartet dann, bis in der App
 // "Aktualisieren" gedrückt wird (oder die App ganz geschlossen wurde). Bei jeder Änderung CACHE erhöhen!
-const CACHE = 'lernwelt-v9';
+const CACHE = 'lernwelt-v10';
 // Die natürliche Stimme (Engine in vendor/ und das Stimm-Modell) ist groß und ändert sich nicht mit jeder Version.
 // Sie liegt in einem eigenen Cache, der bei Updates erhalten bleibt, und wird nur geladen, wenn sie eingeschaltet wird.
 const VOICE_CACHE = 'lernwelt-stimme';
@@ -11,6 +11,8 @@ const ASSETS = [
   'manifest.webmanifest',
   'css/app.css',
   'js/app.js',
+  'js/advent.js',
+  'js/unlock.js',
   'js/audio.js',
   'js/laut.js',
   'js/stimme.js',
