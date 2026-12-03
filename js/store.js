@@ -1,13 +1,16 @@
-// Gespeicherter Zustand (nur lokal am Gerät, localStorage).
+// Gespeicherter Zustand (lokal am Gerät in localStorage; optional gesichert über sync.js).
 import { STICKERS } from './content.js';
 
-const KEY = 'lernwelt.v1';
+const KEY = 'lernwelt.v1'; // Speicherplatz aus der Zeit vor den Profilen
 export const EGG_COST = 8; // Sterne bis zum nächsten Sticker
 export const GOAL_BONUS = 2; // Bonus-Sterne fürs Tagesziel
 
 const defaults = () => ({
   v: 1,
+  id: '',
   name: '',
+  avatar: '🦖',
+  mod: 0, // Zeitpunkt der letzten Änderung (für die Sicherung)
   settings: {
     letters: ['M', 'L', 'A', 'O', 'I', 'S', 'E', 'U', 'W', 'R'],
     goal: 3,
@@ -32,19 +35,104 @@ const defaults = () => ({
   played: {},
 });
 
-function load() {
-  const d = defaults();
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (raw && raw.v === 1) return { ...d, ...raw, settings: { ...d.settings, ...raw.settings } };
-  } catch { /* kaputte Daten -> neu anfangen */ }
-  return d;
+// ---------------------------------------------------------------- Profile (mehrere Kinder)
+// Jedes Kind hat einen eigenen Speicherplatz 'lernwelt.p.<id>'; META merkt sich die Liste und wer gerade übt.
+
+const META = 'lernwelt.profiles';
+const PKEY = (id) => 'lernwelt.p.' + id;
+export const AVATARS = ['🦖', '🦊', '🐼', '🦁', '🐸', '🦄', '🐙', '🐶', '🐱', '🐰', '🐯', '🐵'];
+
+const readJSON = (key) => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
+const writeJSON = (key, val) => { try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* Speicher voll/gesperrt */ } };
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const fill = (raw) => { const d = defaults(); return { ...d, ...raw, settings: { ...d.settings, ...(raw.settings || {}) } }; };
+
+let meta = readJSON(META);
+if (!meta || !Array.isArray(meta.list)) {
+  meta = { active: null, list: [] };
+  // Stand aus der Zeit vor den Profilen übernehmen
+  const old = readJSON(KEY);
+  if (old && old.v === 1 && (old.name || old.setupDone || old.stars)) {
+    const id = newId();
+    writeJSON(PKEY(id), { ...old, id, avatar: AVATARS[0], mod: Date.now() });
+    meta = { active: id, list: [{ id, name: old.name || '', avatar: AVATARS[0] }] };
+    writeJSON(META, meta);
+    try { localStorage.removeItem(KEY); } catch { /* egal */ }
+  }
 }
 
-export const state = load();
+const listeners = new Set();
+/** fn(id, grund) wird nach jedem Speichern eines Profils aufgerufen (für die Sicherung) */
+export const onSave = (fn) => { listeners.add(fn); };
 
-export function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* Speicher voll/gesperrt */ }
+export const state = {};
+function setState(data) {
+  for (const k of Object.keys(state)) delete state[k];
+  Object.assign(state, data);
+}
+{
+  const raw = meta.active && readJSON(PKEY(meta.active));
+  if (!raw) meta.active = null;
+  setState(raw ? fill(raw) : defaults());
+}
+
+export const profiles = () => meta.list.map((p) => ({ ...p }));
+export const activeId = () => meta.active;
+export const readProfile = (id) => { const raw = readJSON(PKEY(id)); return raw ? fill(raw) : null; };
+
+export function save(reason = 'edit') {
+  const id = meta.active;
+  if (!id) return;
+  state.mod = Date.now();
+  writeJSON(PKEY(id), state);
+  const m = meta.list.find((p) => p.id === id);
+  if (m && (m.name !== state.name || m.avatar !== state.avatar)) { m.name = state.name; m.avatar = state.avatar; writeJSON(META, meta); }
+  listeners.forEach((fn) => fn(id, reason));
+}
+
+export function switchProfile(id) {
+  const raw = readJSON(PKEY(id));
+  if (!raw) return false;
+  meta.active = id;
+  writeJSON(META, meta);
+  setState(fill(raw));
+  return true;
+}
+
+export function createProfile(name, avatar = AVATARS[0]) {
+  const id = newId();
+  meta.list.push({ id, name, avatar });
+  meta.active = id;
+  setState({ ...defaults(), id, name, avatar });
+  writeJSON(META, meta);
+  save('new');
+  return id;
+}
+
+export function deleteProfile(id) {
+  meta.list = meta.list.filter((p) => p.id !== id);
+  try { localStorage.removeItem(PKEY(id)); } catch { /* egal */ }
+  if (meta.active === id) {
+    meta.active = null;
+    setState(defaults());
+    if (meta.list.length) switchProfile(meta.list[0].id);
+  }
+  writeJSON(META, meta);
+}
+
+/** Profil aus der Sicherung übernehmen (neu anlegen oder überschreiben), ohne es als geändert zu melden. */
+export function importProfile(data) {
+  const id = data.id;
+  const before = readJSON(PKEY(id));
+  const full = fill(data);
+  // die gewählte Stimme gehört zum Gerät, nicht zum Profil
+  if (before && before.settings && before.settings.voiceName) full.settings.voiceName = before.settings.voiceName;
+  else delete full.settings.voiceName;
+  writeJSON(PKEY(id), full);
+  const m = meta.list.find((p) => p.id === id);
+  if (m) { m.name = full.name; m.avatar = full.avatar; } else meta.list.push({ id, name: full.name, avatar: full.avatar });
+  writeJSON(META, meta);
+  if (meta.active === id) setState(full);
 }
 
 export function resetProgress() {
@@ -95,7 +183,7 @@ export function finishRound(gameId, stars) {
     sticker = state.stickers.length;
     state.stickers.push(sticker);
   }
-  save();
+  save('round');
   return { stars, bonus, goalHit, sticker };
 }
 

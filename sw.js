@@ -1,7 +1,7 @@
 // Service Worker: App funktioniert offline. Alle Dateien einer Version liegen gemeinsam im Cache.
 // Eine neue Version wird im Hintergrund vollständig geladen und wartet dann, bis in der App
 // "Aktualisieren" gedrückt wird (oder die App ganz geschlossen wurde). Bei jeder Änderung CACHE erhöhen!
-const CACHE = 'lernwelt-v7';
+const CACHE = 'lernwelt-v8';
 const ASSETS = [
   './',
   'index.html',
@@ -17,6 +17,7 @@ const ASSETS = [
   'js/rec.js',
   'js/recog.js',
   'js/store.js',
+  'js/sync.js',
   'js/update.js',
   'icons/icon-192.png',
   'icons/icon-512.png',

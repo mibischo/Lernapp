@@ -1,5 +1,9 @@
 // Dino-Lernwelt: Startseite, Navigation, Rundenablauf, Belohnungen, Eltern-Bereich.
-import { state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS } from './store.js';
+import {
+  state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS,
+  profiles, activeId, switchProfile, createProfile, deleteProfile, AVATARS,
+} from './store.js';
+import { initSync, syncNow, syncStatus, onSync, connect, disconnect, forgetProfile } from './sync.js';
 import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
 import { textSVG, hasGlyph } from './glyphs.js';
 import { initUpdates, checkForUpdate, applyUpdate, updateReady, appVersion, onUpdateChange } from './update.js';
@@ -22,7 +26,9 @@ let session = null; // "Heute üben": Liste der noch offenen Runden
 
 const views = {};
 let leave = null; // Aufräumen beim Verlassen einer Seite (z. B. Mikrofon freigeben)
+let current = 'home';
 function go(view, arg, push = true) {
+  current = view;
   run++;
   hush();
   if (leave) { leave(); leave = null; }
@@ -33,7 +39,7 @@ function go(view, arg, push = true) {
 }
 window.addEventListener('popstate', () => {
   const v = location.hash.slice(1);
-  go(['letters', 'digits', 'lists', 'album', 'parents'].includes(v) ? v : 'home', null, false);
+  go(['letters', 'digits', 'lists', 'album', 'parents', 'who'].includes(v) && activeId() ? v : 'home', null, false);
 });
 
 function confetti(chars = ['⭐', '🎉', '✨', '🎈']) {
@@ -219,8 +225,10 @@ function greeting() {
 }
 
 views.home = () => {
-  if (!state.name && !state.setupDone) return views.setup();
+  if (!activeId()) return profiles().length ? views.who() : views.setup();
   const s = state.settings;
+  const many = profiles().length > 1;
+  const cloudBad = ['auth', 'gone', 'denied', 'pass'].includes(syncStatus().error);
   const d = day();
   const left = Math.max(0, s.goal - d.rounds);
   const hello = greeting();
@@ -234,6 +242,8 @@ views.home = () => {
       <button class="dino" id="dino" aria-label="Dino">🦖</button>
       <div class="bubble" id="bubble">${esc(hello)}</div>
       <div class="chips">
+        ${many ? `<button class="chip who-chip" id="who" aria-label="Wer übt? Wechseln">${esc(state.avatar || '🦖')}</button>` : ''}
+        ${cloudBad ? '<span class="chip" title="Sicherung braucht Hilfe (Eltern-Bereich)">☁️⚠️</span>' : ''}
         <span class="chip" title="Tage in Folge">🔥 ${streak()}</span>
         <span class="chip" title="Sterne">⭐ ${state.stars}</span>
         <button class="chip gear" id="gear" aria-label="Eltern">⚙️</button>
@@ -285,6 +295,7 @@ views.home = () => {
     start(session.shift(), true);
   };
   app.querySelector('#album').onclick = () => go('album');
+  if (many) app.querySelector('#who').onclick = () => { sfx.tap(); go('who'); };
   app.querySelectorAll('.tile').forEach((b) => {
     b.onclick = () => {
       sfx.tap();
@@ -312,26 +323,133 @@ views.home = () => {
   gear.oncontextmenu = (e) => e.preventDefault();
 };
 
-views.setup = () => {
+/** Neues Profil anlegen. add = true: weiteres Kind aus dem Eltern-Bereich. */
+views.setup = (add = false) => {
+  let avatar = AVATARS.find((a) => !profiles().some((p) => p.avatar === a)) || AVATARS[0];
   app.innerHTML = `
   <div class="setup">
     <div class="setup-card">
-      <div class="big-dino">🦖</div>
-      <h1>Willkommen in der Dino-Lernwelt!</h1>
+      <div class="big-dino" id="s-big">${avatar}</div>
+      <h1>${add ? 'Neues Kind' : 'Willkommen in der Dino-Lernwelt!'}</h1>
       <p>Wie heißt du?</p>
       <input id="name" type="text" maxlength="20" autocomplete="off" placeholder="Dein Name">
+      <p>Such dir ein Tier aus:</p>
+      <div class="avsel">${AVATARS.map((a) => `<button class="av ${a === avatar ? 'on' : ''}" data-a="${a}">${a}</button>`).join('')}</div>
       <button class="btn go wide" id="ok">Los geht's!</button>
-      <p class="hint">Der Name bleibt nur auf diesem Gerät gespeichert.</p>
+      ${add ? '<button class="btn ghost" id="s-cancel">Abbrechen</button>'
+    : `<p class="hint">Der Name bleibt auf diesem Gerät, außer die Eltern richten eine Sicherung ein.</p>
+      <button class="btn ghost small" id="s-restore">☁️ Für Eltern: Sicherung wiederherstellen</button>`}
     </div>
   </div>`;
+  app.querySelectorAll('.av').forEach((b) => {
+    b.onclick = () => {
+      avatar = b.dataset.a;
+      app.querySelectorAll('.av').forEach((x) => x.classList.toggle('on', x === b));
+      app.querySelector('#s-big').textContent = avatar;
+    };
+  });
   app.querySelector('#ok').onclick = () => {
-    state.name = app.querySelector('#name').value.trim();
-    state.setupDone = true;
-    save();
+    createProfile(app.querySelector('#name').value.trim(), avatar);
     say(`Hallo ${state.name}! Schön, dass du da bist!`);
     go('home', null, false);
   };
+  if (add) app.querySelector('#s-cancel').onclick = () => go('parents', null, false);
+  else app.querySelector('#s-restore').onclick = () => go('restore', null, false);
 };
+
+/** Mehrere Kinder: Wer übt gerade? */
+views.who = () => {
+  const list = profiles();
+  if (!list.length) return views.setup();
+  app.innerHTML = `
+  <div class="setup">
+    <div class="setup-card wide">
+      <h1>Wer übt?</h1>
+      <div class="wholist">${list.map((p) => `<button class="whocard ${p.id === activeId() ? 'cur' : ''}" data-id="${p.id}"><span>${esc(p.avatar || '🦖')}</span><b>${esc(p.name || 'Kind')}</b></button>`).join('')}</div>
+    </div>
+  </div>`;
+  app.querySelectorAll('.whocard').forEach((b) => {
+    b.onclick = () => {
+      sfx.tap();
+      switchProfile(b.dataset.id);
+      session = null;
+      go('home', null, false);
+    };
+  });
+};
+
+/** Neues Gerät: Profile aus der Sicherung holen, bevor ein Kind angelegt wird. */
+views.restore = () => {
+  app.innerHTML = page('Sicherung wiederherstellen', '<div class="parents"><section id="r-box"></section></div>');
+  app.querySelector('#back').onclick = () => go('home', null, false);
+  syncBox(app.querySelector('#r-box'), () => { if (profiles().length) go('home', null, false); });
+};
+
+// ---------------------------------------------------------------- Sicherung (Einrichtung und Status)
+
+const SYNC_ERR = {
+  offline: 'Keine Verbindung zum Internet. Die Sicherung wird beim nächsten Mal nachgeholt.',
+  auth: 'Der GitHub-Schlüssel ist ungültig oder abgelaufen.',
+  gone: 'Die Sicherung wurde bei GitHub nicht gefunden. Bitte trennen und neu verbinden.',
+  denied: 'GitHub hat den Zugriff abgelehnt. Der Schlüssel braucht das Recht „gist“.',
+  pass: 'Das Passwort passt nicht zur vorhandenen Sicherung.',
+  server: 'GitHub ist gerade nicht erreichbar. Bitte später noch einmal versuchen.',
+};
+const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=gist&description=Dino-Lernwelt';
+
+function syncBox(host, after) {
+  const draw = (msg = '') => {
+    if (!host.isConnected) return;
+    const st = syncStatus();
+    if (st.on) {
+      const when = st.last ? new Date(st.last).toLocaleString('de-AT', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'noch nie';
+      host.innerHTML = `<h2>Sicherung</h2>
+        <p>${st.error ? '⚠️ ' + SYNC_ERR[st.error] : '✅ Die Sicherung ist aktiv.'}</p>
+        <p class="hint">Zuletzt gesichert: ${when}. Alle Profile werden nach jeder Runde verschlüsselt in deinem GitHub-Konto gesichert. Mit demselben Schlüssel und Passwort erscheinen sie auch auf einem zweiten Gerät.</p>
+        <div class="row"><button class="btn ghost" id="sy-now">☁️ Jetzt sichern</button><button class="btn ghost danger" id="sy-off">Trennen</button></div>
+        <p class="hint" id="sy-msg">${esc(msg)}</p>`;
+      host.querySelector('#sy-now').onclick = async (e) => {
+        e.target.disabled = true;
+        e.target.textContent = 'Sichere …';
+        const r = await syncNow();
+        draw(r.ok ? 'Gesichert.' : '');
+        if (r.ok && after) after(r);
+      };
+      host.querySelector('#sy-off').onclick = () => {
+        if (!confirm('Sicherung auf diesem Gerät abschalten? Die gesicherten Daten bei GitHub bleiben erhalten.')) return;
+        disconnect();
+        draw();
+      };
+      return;
+    }
+    host.innerHTML = `<h2>Sicherung</h2>
+      <p class="hint">Sichert alle Profile automatisch und verschlüsselt in deinem GitHub-Konto (als geheimes Gist) und hält mehrere Geräte auf demselben Stand. Die eingesprochenen Aufnahmen bleiben am Gerät.</p>
+      <p class="hint">1. <a href="${TOKEN_URL}" target="_blank" rel="noopener">GitHub-Schlüssel erzeugen</a> (nur das Recht „gist“) und hier einfügen. 2. Ein eigenes Passwort ausdenken: Damit werden die Daten verschlüsselt. Ohne dieses Passwort kann die Sicherung niemand lesen, auch du nicht.</p>
+      <label>GitHub-Schlüssel <input id="sy-token" type="password" autocomplete="off" placeholder="ghp_…"></label>
+      <label>Passwort (mind. 8 Zeichen) <input id="sy-pass" type="password" autocomplete="off"></label>
+      <button class="btn go" id="sy-go">Verbinden</button>
+      <p class="hint" id="sy-msg">${esc(msg)}</p>`;
+    host.querySelector('#sy-go').onclick = async (e) => {
+      const token = host.querySelector('#sy-token').value.trim();
+      const pass = host.querySelector('#sy-pass').value;
+      const out = host.querySelector('#sy-msg');
+      if (!token) { out.textContent = 'Bitte den GitHub-Schlüssel einfügen.'; return; }
+      if (pass.length < 8) { out.textContent = 'Das Passwort braucht mindestens 8 Zeichen.'; return; }
+      e.target.disabled = true;
+      e.target.textContent = 'Verbinde …';
+      try {
+        const r = await connect(token, pass);
+        draw(r.found ? 'Vorhandene Sicherung gefunden und abgeglichen.' : 'Neue Sicherung angelegt.');
+        if (after) after(r);
+      } catch (err) {
+        e.target.disabled = false;
+        e.target.textContent = 'Verbinden';
+        out.textContent = '⚠️ ' + (SYNC_ERR[err.code] || SYNC_ERR.server);
+      }
+    };
+  };
+  draw();
+}
 
 // ---------------------------------------------------------------- Auswahlseiten
 
@@ -540,10 +658,23 @@ views.parents = () => {
   const days = Object.entries(state.days).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 14);
   app.innerHTML = page('Eltern-Bereich', `
   <div class="parents">
-    <section><h2>Kind</h2>
+    <section><h2>Kinder</h2>
+      <p class="hint">Jedes Kind hat eigene Sterne, Sticker, Buchstaben, Lernwörter und Einstellungen. Alles weiter unten gilt für das ausgewählte Kind.</p>
+      <div class="plist">${profiles().map((p) => `
+        <div class="prow ${p.id === activeId() ? 'cur' : ''}">
+          <button class="btn ghost psel" data-id="${p.id}">${esc(p.avatar || '🦖')} ${esc(p.name || 'Kind')}${p.id === activeId() ? ' ✓' : ''}</button>
+          <button class="btn ghost pdel" data-id="${p.id}" aria-label="Kind löschen">🗑️</button>
+        </div>`).join('')}</div>
+      <button class="btn ghost" id="p-newkid">＋ Neues Kind</button>
+    </section>
+
+    <section><h2>${esc(state.avatar || '🦖')} ${esc(state.name || 'Kind')}</h2>
       <label>Name <input id="p-name" type="text" maxlength="20" value="${esc(state.name)}"></label>
+      <div class="avsel small">${AVATARS.map((a) => `<button class="av ${a === state.avatar ? 'on' : ''}" data-a="${a}">${a}</button>`).join('')}</div>
       <label>Tagesziel (Runden pro Tag) <select id="p-goal">${[2, 3, 4, 5].map((n) => opt(n, s.goal, n)).join('')}</select></label>
     </section>
+
+    <section id="p-sync"></section>
 
     <section><h2>Gelernte Buchstaben</h2>
       <p class="hint">Neue Buchstaben aus der Schule hier antippen. Silben, Lese- und Detektiv-Wörter passen sich automatisch an.</p>
@@ -605,7 +736,20 @@ views.parents = () => {
   bindBack();
   const $ = (q) => app.querySelector(q);
   const set = (q, ev, fn) => $(q).addEventListener(ev, (e) => { fn(e.target); save(); });
-  set('#p-name', 'change', (t) => { state.name = t.value.trim(); state.setupDone = true; });
+  set('#p-name', 'change', (t) => { state.name = t.value.trim(); });
+  app.querySelectorAll('.parents .av').forEach((b) => { b.onclick = () => { state.avatar = b.dataset.a; save(); views.parents(); }; });
+  app.querySelectorAll('.psel').forEach((b) => { b.onclick = () => { switchProfile(b.dataset.id); session = null; views.parents(); }; });
+  app.querySelectorAll('.pdel').forEach((b) => {
+    b.onclick = () => {
+      const p = profiles().find((x) => x.id === b.dataset.id);
+      if (!confirm(`„${p.name || 'Kind'}" wirklich löschen? Alle Sterne, Sticker und Lernstände dieses Kindes gehen verloren${syncStatus().on ? ', auch in der Sicherung' : ''}.`)) return;
+      deleteProfile(p.id);
+      forgetProfile(p.id);
+      if (activeId()) views.parents(); else go('home', null, false);
+    };
+  });
+  $('#p-newkid').onclick = () => go('setup', true, false);
+  syncBox($('#p-sync'), (r) => { if (r.changed && current === 'parents') views.parents(); });
   set('#p-goal', 'change', (t) => { s.goal = Number(t.value); });
   set('#p-max', 'change', (t) => { s.mathMax = Number(t.value); });
   set('#p-in', 'change', (t) => { s.mathInput = t.value; });
@@ -695,5 +839,10 @@ document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')
 // (lokal beim Entwickeln kein Service Worker, damit Änderungen sofort sichtbar sind)
 // (zum Testen lokal: Seite mit ?sw aufrufen)
 if (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw')) initUpdates();
+initSync();
+// Kommt ein neuerer Stand vom anderen Gerät, die Start- oder Auswahlseite neu zeichnen (nicht mitten in einer Runde)
+onSync(({ changed }) => {
+  if (changed && ['home', 'who'].includes(current)) go(activeId() && (current === 'home' || profiles().length > 1) ? current : 'home', null, false);
+});
 history.replaceState({ view: 'home' }, '', '#home');
-go('home', null, false);
+go(profiles().length > 1 ? 'who' : 'home', null, false);
