@@ -2,6 +2,7 @@
 import { state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS } from './store.js';
 import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
 import { textSVG, hasGlyph } from './glyphs.js';
+import { initUpdates, checkForUpdate, applyUpdate, updateReady, appVersion, onUpdateChange } from './update.js';
 import { recKeys, recReady, putRec, delRec, sylKey, wordKey } from './rec.js';
 import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, BOOK_ORDER, forms, syllableSound, wordBank, syllables, syllabify, pick, shuffle } from './content.js';
 import {
@@ -594,6 +595,12 @@ views.parents = () => {
       <table class="days">${days.map(([k, d]) => `<tr><td>${niceDate(k)}</td><td>${d.rounds} Runden</td><td>${d.stars} ⭐</td><td>${d.rounds >= s.goal ? '😊' : ''}</td></tr>`).join('') || '<tr><td>Noch keine Übungen.</td></tr>'}</table>
       <button class="btn ghost danger" id="p-reset">Fortschritt zurücksetzen</button>
     </section>
+
+    <section><h2>App-Version</h2>
+      <p id="p-ver">Dino-Lernwelt</p>
+      <button class="btn ghost" id="p-upd">🔄 Nach Updates suchen</button>
+      <p class="hint" id="p-updinfo">Die App sucht beim Öffnen selbst nach einer neuen Version und zeigt dann auf der Startseite einen Hinweis.</p>
+    </section>
   </div>`);
   bindBack();
   const $ = (q) => app.querySelector(q);
@@ -651,14 +658,42 @@ views.parents = () => {
     resetProgress();
     views.parents();
   };
+  // App-Version und Update
+  const updUI = (msg) => {
+    const b = $('#p-upd');
+    if (!b) return;
+    const ready = updateReady();
+    b.disabled = false;
+    b.textContent = ready ? '🔄 Jetzt aktualisieren' : '🔄 Nach Updates suchen';
+    b.classList.toggle('go', ready);
+    b.classList.toggle('ghost', !ready);
+    if (ready) $('#p-updinfo').textContent = 'Eine neue Version liegt bereit.';
+    else if (msg) $('#p-updinfo').textContent = msg;
+    appVersion().then((v) => { if ($('#p-ver')) $('#p-ver').textContent = v ? `Dino-Lernwelt, Version ${v}` : 'Dino-Lernwelt'; });
+  };
+  $('#p-upd').onclick = async () => {
+    const b = $('#p-upd');
+    if (updateReady()) { b.disabled = true; b.textContent = 'Lädt …'; return applyUpdate(); }
+    b.disabled = true;
+    b.textContent = 'Suche …';
+    const r = await checkForUpdate();
+    updUI({
+      ready: '',
+      loading: 'Eine neue Version wird gerade geladen. Der Knopf zum Aktualisieren erscheint gleich.',
+      current: 'Die App ist auf dem neuesten Stand.',
+      offline: 'Keine Verbindung zum Internet. Bitte später noch einmal versuchen.',
+      off: 'Updates gibt es nur in der installierten App bzw. über die Internet-Adresse.',
+    }[r]);
+  };
+  leave = onUpdateChange(() => updUI());
+  updUI();
 };
 
 // ---------------------------------------------------------------- Start
 
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
 // (lokal beim Entwickeln kein Service Worker, damit Änderungen sofort sichtbar sind)
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+// (zum Testen lokal: Seite mit ?sw aufrufen)
+if (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw')) initUpdates();
 history.replaceState({ view: 'home' }, '', '#home');
 go('home', null, false);

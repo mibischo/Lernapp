@@ -1,6 +1,7 @@
-// Service Worker: App funktioniert offline. Dateien kommen sofort aus dem Cache
-// und werden im Hintergrund aktualisiert (neue Version beim nächsten Start).
-const CACHE = 'lernwelt-v6';
+// Service Worker: App funktioniert offline. Alle Dateien einer Version liegen gemeinsam im Cache.
+// Eine neue Version wird im Hintergrund vollständig geladen und wartet dann, bis in der App
+// "Aktualisieren" gedrückt wird (oder die App ganz geschlossen wurde). Bei jeder Änderung CACHE erhöhen!
+const CACHE = 'lernwelt-v7';
 const ASSETS = [
   './',
   'index.html',
@@ -16,13 +17,19 @@ const ASSETS = [
   'js/rec.js',
   'js/recog.js',
   'js/store.js',
+  'js/update.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' umgeht den Browser-Cache, damit wirklich die neuen Dateien geholt werden
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data === 'skip') self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
@@ -39,13 +46,10 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });
-      const fresh = fetch(req)
-        .then((res) => {
-          if (res.ok) cache.put(req, res.clone());
-          return res;
-        })
-        .catch(() => cached);
-      return cached || fresh;
+      if (cached) return cached;
+      const res = await fetch(req);
+      if (res.ok && !new URL(req.url).pathname.endsWith('sw.js')) cache.put(req, res.clone());
+      return res;
     }),
   );
 });
