@@ -1,6 +1,7 @@
 // Töne (ohne Dateien, direkt erzeugt) und Sprachausgabe.
 import { state } from './store.js';
 import { recKeys, getRec } from './rec.js';
+import { synth, stimmeReady } from './stimme.js';
 
 let ctx = null;
 function ac() {
@@ -58,14 +59,15 @@ if ('speechSynthesis' in window) {
   speechSynthesis.addEventListener?.('voiceschanged', pickVoice);
 }
 
-export const canSpeak = () => 'speechSynthesis' in window && state.settings.voice;
+export const canSpeak = () => state.settings.voice && (stimmeReady() || 'speechSynthesis' in window);
 
 let seqNo = 0;
 let curAudio = null;
+let curSrc = null;
 
 function speakText(text, { rate = 0.9 } = {}) {
   return new Promise((res) => {
-    if (!canSpeak() || !text) return res();
+    if (!state.settings.voice || !('speechSynthesis' in window) || !text) return res();
     try {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = voice?.lang || 'de-DE';
@@ -77,6 +79,26 @@ function speakText(text, { rate = 0.9 } = {}) {
       u.onend = done;
       u.onerror = done;
       speechSynthesis.speak(u);
+    } catch { res(); }
+  });
+}
+
+/** Fertiges Audio der natürlichen Stimme abspielen. */
+function playPcm({ pcm, rate }) {
+  return new Promise((res) => {
+    const a = ac();
+    if (!a) return res();
+    try {
+      const buf = a.createBuffer(1, pcm.length, rate);
+      buf.copyToChannel(pcm, 0);
+      const src = a.createBufferSource();
+      src.buffer = buf;
+      src.connect(a.destination);
+      curSrc = src;
+      const timer = setTimeout(done, buf.duration * 1000 + 1500);
+      function done() { clearTimeout(timer); if (curSrc === src) curSrc = null; res(); }
+      src.onended = done;
+      src.start();
     } catch { res(); }
   });
 }
@@ -94,25 +116,33 @@ function playBlob(blob) {
 }
 
 /**
- * Vorlesen. input ist ein Text oder eine Liste aus Texten und {rec, text}:
- * Gibt es zu rec eine eigene Aufnahme, wird sie abgespielt, sonst wird text vorgelesen.
+ * Vorlesen. input ist ein Text oder eine Liste aus Texten und Objekten:
+ *   {rec, text}      eigene Aufnahme, falls vorhanden, sonst Stimme
+ *   {ipa, text}      Lautschrift für die natürliche Stimme (Silben, Selbstlaute); text für die Gerätestimme
  * Bricht laufende Ansagen ab.
  */
-export async function say(input, opts) {
-  const parts = (Array.isArray(input) ? input : [input]).filter(Boolean);
+export async function say(input, opts = {}) {
+  const parts = (Array.isArray(input) ? input : [input]).filter(Boolean).map((p) => (typeof p === 'string' ? { text: p } : p));
   hush();
   const my = seqNo;
-  for (let p of parts) {
+  if (!state.settings.voice) return;
+  const speed = opts.rate || 0.9;
+  // Natürliche Stimme: alle Teile gleich in Auftrag geben, damit sie ohne Pause hintereinander kommen
+  const own = (p) => p.rec && state.settings.ownVoice !== false && recKeys.has(p.rec);
+  const job = (p) => (p.ipa ? { ipa: p.ipa, speed: p.speed || speed } : p.text ? { text: p.text, speed: p.speed || speed } : null);
+  const audio = parts.map((p) => (stimmeReady() && !own(p) && job(p) ? synth(job(p)) : null));
+  for (let i = 0; i < parts.length; i++) {
     if (my !== seqNo) return;
-    if (typeof p === 'object') {
-      if (state.settings.ownVoice !== false && recKeys.has(p.rec)) {
-        const blob = await getRec(p.rec);
-        if (my !== seqNo) return;
-        if (blob) { await playBlob(blob); continue; }
-      }
-      p = p.text;
+    const p = parts[i];
+    if (own(p)) {
+      const blob = await getRec(p.rec);
+      if (my !== seqNo) return;
+      if (blob) { await playBlob(blob); continue; }
     }
-    await speakText(p, opts);
+    const a = audio[i] && await audio[i];
+    if (my !== seqNo) return;
+    if (a) { await playPcm(a); continue; }
+    await speakText(p.text, { rate: p.speed || speed });
   }
 }
 
@@ -120,4 +150,5 @@ export function hush() {
   seqNo++;
   try { speechSynthesis?.cancel(); } catch { /* egal */ }
   if (curAudio) { curAudio.pause(); curAudio = null; }
+  if (curSrc) { try { curSrc.stop(); } catch { /* schon fertig */ } curSrc = null; }
 }

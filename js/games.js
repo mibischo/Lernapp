@@ -9,11 +9,17 @@ import { sfx, canSpeak } from './audio.js';
 import { syllableSound, syllablesSound, forms, ANLAUT, RAINBOW, COUNT_THINGS, wordBank, syllables, syllabify, isVowel, cap, pick, shuffle } from './content.js';
 
 import { recKeys, sylKey, wordKey } from './rec.js';
+import { syllableIPA, syllablesIPA, vowelIPA } from './laut.js';
+import { stimmeReady } from './stimme.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // Wort bzw. Silbe ansagen: eigene Aufnahme, falls vorhanden, sonst Sprachausgabe
-const W = (word) => ({ rec: wordKey(word), text: word + '.' });
-const S = (syl) => ({ rec: sylKey(syl), text: syllableSound(syl) });
+export const W = (word) => ({ rec: wordKey(word), text: word + '.' });
+export const S = (syl) => ({ rec: sylKey(syl), text: syllableSound(syl), ipa: syllableIPA(syl) });
+// Wort Silbe für Silbe ("Ba – na – ne"), langsamer und jede Silbe betont
+export const SY = (syls) => ({ text: syllablesSound(syls) + '.', ipa: syllablesIPA(syls), speed: 0.8 });
+// Selbstlaut als Laut ("ä"), nicht als Buchstabenname
+export const VW = (ch) => ({ text: ch, ipa: vowelIPA(ch), speed: 0.8 });
 const letterCands = () => [...new Set(state.settings.letters.flatMap((id) => (id === 'ß' ? ['ß'] : [...id.toUpperCase(), ...id.toLowerCase()])))];
 const DIGITS = [...'0123456789'];
 
@@ -132,7 +138,6 @@ export function roundDigit(d) {
 
 // ---------------------------------------------------------------- Lernwörter
 
-const sylSpeech = (w) => syllablesSound(w.split('-'));
 
 /** ansage = true: Ansage-Probe, alle Wörter der Liste nach Gehör auf leeren Zeilen. */
 export function roundWords(list, ansage = false) {
@@ -155,7 +160,7 @@ export function roundWords(list, ansage = false) {
     }
     return freeStep(w, {
       prompt: `<div class="p-hear">👂</div>`,
-      speak: ['Ansage:', W(w), recKeys.has(wordKey(w)) ? '' : sylSpeech(hyph) + '.'],
+      speak: ['Ansage:', W(w), recKeys.has(wordKey(w)) ? '' : SY(hyph.split('-'))],
       cands: letterCands(),
       after,
     });
@@ -247,7 +252,7 @@ const detectiveStep = (w, first) => async (ctx) => {
 
   // Teil 1: Selbstlaute gelb markieren
   ctx.setPrompt(`<div class="p-task">✈️ Tippe alle Piloten an!</div>`);
-  const s1 = first ? 'Tippe alle Piloten an: a, e, i, o, u. Sie werden gelb!' : 'Tippe die Piloten an!';
+  const s1 = first ? ['Tippe alle Piloten an:', ...'aeiou'.split('').map(VW), 'Sie werden gelb!'] : 'Tippe die Piloten an!';
   ctx.setRepeat(() => ctx.say(s1));
   ctx.say(s1);
   const chars = [...w.word];
@@ -261,6 +266,7 @@ const detectiveStep = (w, first) => async (ctx) => {
           if (isVowel(ch)) {
             g.classList.add('vow');
             sfx.ok();
+            if (stimmeReady()) ctx.say([VW(ch)]); // Laut vorsprechen (nur mit der natürlichen Stimme, die kann Umlaute)
             if (--left === 0) res();
           } else {
             ctx.mistakes++;
@@ -276,7 +282,7 @@ const detectiveStep = (w, first) => async (ctx) => {
 
   // Teil 2: Silbenbögen ziehen
   ctx.setPrompt(`<div class="p-task">⌣ Mach die Silbenbögen!</div>`);
-  const s2 = first ? 'Jetzt mach unter jede Silbe einen Bogen. Sprich das Wort dabei: ' + syllablesSound(w.syl) : 'Mach die Silbenbögen: ' + syllablesSound(w.syl);
+  const s2 = [first ? 'Jetzt mach unter jede Silbe einen Bogen. Sprich das Wort dabei:' : 'Mach die Silbenbögen:', SY(w.syl)];
   ctx.setRepeat(() => ctx.say(s2));
   ctx.say(s2);
   const ranges = [];
@@ -609,7 +615,7 @@ export function roundPiloten() {
     const pad = createWritePad(ctx.main, {
       text: w.word, mode: 'box', color: '#2b3a67', cands: vowels, given: [...w.word].map((c) => !isVowel(c)),
     });
-    ctx.setRepeat(() => ctx.say([W(w.word), recKeys.has(wordKey(w.word)) ? '' : syllablesSound(w.syl) + '.']));
+    ctx.setRepeat(() => ctx.say([W(w.word), recKeys.has(wordKey(w.word)) ? '' : SY(w.syl)]));
     ctx.say([i === 0 ? 'Welche Piloten fehlen? Schreib sie in die leeren Kästchen.' : '', W(w.word)]);
     ctx.mistakes += await pad.done;
   });

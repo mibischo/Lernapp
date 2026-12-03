@@ -16,6 +16,18 @@ Kein Build-Schritt, keine Abhängigkeiten, keine Server-Daten: Alles wird nur lo
 2. Menü ⋮ → **App installieren** (bzw. „Zum Startbildschirm hinzufügen")
 3. Danach läuft die App im Vollbild und auch ohne Internet.
 
+## Natürliche Stimme
+
+Im Eltern-Bereich unter „Stift & Ton“ lässt sich eine natürliche Stimme einschalten ([Piper](https://github.com/rhasspy/piper),
+läuft komplett im Browser, auch offline). Beim ersten Einschalten werden die Engine (`vendor/`, ca. 34 MB) und das Stimm-Modell
+von Hugging Face (ca. 20–63 MB) geladen und im Cache `lernwelt-stimme` abgelegt, der bei App-Updates erhalten bleibt.
+Danach werden Silben und Wörter im Hintergrund vorgesprochen und in der IndexedDB `lernwelt-stimme` gespeichert.
+
+- Ganze Wörter und Sätze übersetzt eSpeak in Lautschrift (wie beim Training der Stimme).
+- Silben, das Sprechen in Silben („Ba – na – ne“) und einzelne Selbstlaute (auch „ä“, „ö“, „ü“) erzeugt `js/laut.js`
+  direkt als Lautschrift. So klingt „mu“ wie im Wort und „ä“ wie der Laut, nicht wie der Buchstabenname.
+- Solange die Stimme aus ist oder noch lädt, spricht die Stimme vom Tablet. Eigene Aufnahmen haben immer Vorrang.
+
 ## Eltern-Bereich
 
 Auf der Startseite das Zahnrad ⚙️ 1,5 Sekunden gedrückt halten. Dort lassen sich neue Buchstaben freischalten,

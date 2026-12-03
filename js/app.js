@@ -5,13 +5,14 @@ import {
 } from './store.js';
 import { initSync, syncNow, syncStatus, onSync, connect, disconnect, forgetProfile } from './sync.js';
 import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
+import { VOICES, engineMB, chosenVoice, useStimme, stimmeInfo, onStimme, setWarmList, startWarm } from './stimme.js';
 import { textSVG, hasGlyph } from './glyphs.js';
 import { initUpdates, checkForUpdate, applyUpdate, updateReady, appVersion, onUpdateChange } from './update.js';
 import { recKeys, recReady, putRec, delRec, sylKey, wordKey } from './rec.js';
-import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, BOOK_ORDER, forms, syllableSound, wordBank, syllables, syllabify, pick, shuffle } from './content.js';
+import { STICKERS, PRAISE, ALPHABET, GRAPHEMES, BOOK_ORDER, forms, wordBank, syllables, syllabify, pick, shuffle } from './content.js';
 import {
   roundLetter, roundDigit, roundWords, roundSilben, roundDetektiv, roundLesen, roundCount, roundCalc,
-  roundHaus, roundNachbar, roundVergleich, roundPiloten, lesenWords, pilotenWords,
+  roundHaus, roundNachbar, roundVergleich, roundPiloten, lesenWords, pilotenWords, W, S, SY,
 } from './games.js';
 
 const app = document.getElementById('app');
@@ -27,7 +28,9 @@ let session = null; // "Heute üben": Liste der noch offenen Runden
 const views = {};
 let leave = null; // Aufräumen beim Verlassen einer Seite (z. B. Mikrofon freigeben)
 let current = 'home';
+let stimmeOff = null;
 function go(view, arg, push = true) {
+  if (current === 'parents' && view !== 'parents') startWarm(); // neue Buchstaben oder Lernwörter vorbereiten
   current = view;
   run++;
   hush();
@@ -106,6 +109,25 @@ function start(makeRound, keepSession = false) {
   if (!keepSession) session = null;
   go('play', makeRound());
 }
+
+// ---------------------------------------------------------------- Natürliche Stimme: was vorbereitet wird
+
+/** Silben und Wörter, die im Hintergrund vorgesprochen und gespeichert werden (zuerst die Lernwörter). */
+function warmJobs() {
+  const job = (p, speed = 0.9) => (p.ipa ? { ipa: p.ipa, speed: p.speed || speed } : { text: p.text, speed: p.speed || speed });
+  const jobs = [];
+  for (const l of state.lists) {
+    for (const w of l.words) {
+      jobs.push(job(W(plain(w))), job(SY(w.split('-'))));
+    }
+  }
+  jobs.push(...['Ansage:', 'Fahr das Wort nach!', 'Schreib das Wort ab!', 'Hör gut zu und tippe die Silbe an!', 'Lies das Wort und tippe das richtige Bild an!', ...PRAISE].map((t) => job({ text: t })));
+  jobs.push(...syllables(state.settings.letters).map((x) => job(S(x), 0.75)));
+  for (const w of wordBank(state.settings.letters)) jobs.push(job(W(w.word)), job(SY(w.syl)));
+  const seen = new Set();
+  return jobs.filter((j) => { const k = j.ipa || j.text; return !seen.has(k) && seen.add(k); });
+}
+setWarmList(warmJobs);
 
 // ---------------------------------------------------------------- Eigene Stimme aufnehmen
 
@@ -708,9 +730,12 @@ views.parents = () => {
       <label class="chk"><input id="p-pen" type="checkbox" ${s.penOnly ? 'checked' : ''}> Nur der Stift schreibt (Handballen wird ignoriert, sobald ein Stift erkannt wurde)</label>
       <label class="chk"><input id="p-voice" type="checkbox" ${s.voice ? 'checked' : ''}> Sprachausgabe (Anweisungen und Ansage vorlesen)</label>
       <label class="chk"><input id="p-sound" type="checkbox" ${s.sound ? 'checked' : ''}> Töne</label>
-      <label>Stimme <select id="p-voicesel"><option value="">automatisch (beste verfügbare)</option>${germanVoices().map((v) => `<option value="${esc(v.name)}" ${v.name === s.voiceName ? 'selected' : ''}>${esc(v.name)}${v.localService ? '' : ' (online)'}</option>`).join('')}</select></label>
+      <label>Natürliche Stimme <select id="p-stimme"><option value="">aus (Stimme vom Tablet)</option>${VOICES.map((v) => opt(v.id, chosenVoice(), `${v.name} – ca. ${v.mb} MB`)).join('')}</select></label>
+      <p class="hint" id="p-stimmeinfo"></p>
+      <p class="hint">Die natürliche Stimme läuft direkt am Tablet, auch ohne Internet. Beim ersten Einschalten werden einmalig ca. ${engineMB} MB plus die Stimme geladen (am besten im WLAN). Danach bereitet sie Silben und Wörter im Hintergrund vor. Silben, Umlaute und das Sprechen in Silben klingen damit wie vorgelesen.</p>
+      <label>Stimme vom Tablet <select id="p-voicesel"><option value="">automatisch (beste verfügbare)</option>${germanVoices().map((v) => `<option value="${esc(v.name)}" ${v.name === s.voiceName ? 'selected' : ''}>${esc(v.name)}${v.localService ? '' : ' (online)'}</option>`).join('')}</select></label>
       <button class="btn ghost" id="p-test">🔊 Sprachausgabe testen</button>
-      <p class="hint">Die Stimmen kommen vom Tablet. Natürlichere Stimmen: Android-Einstellungen → Bedienungshilfen → Sprachausgabe → Zahnrad bei „Google Sprachdienste“ → Sprachdaten installieren → Deutsch, dort eine andere Stimme wählen und laden. Danach hier testen.</p>
+      <p class="hint">Die Stimme vom Tablet wird verwendet, solange die natürliche Stimme aus ist oder noch lädt. Natürlichere Tablet-Stimmen: Android-Einstellungen → Bedienungshilfen → Sprachausgabe → Zahnrad bei „Google Sprachdienste“ → Sprachdaten installieren → Deutsch, dort eine andere Stimme wählen und laden. Danach hier testen.</p>
       <p class="hint" id="p-voiceinfo">${'speechSynthesis' in window ? '' : 'Dieses Gerät bietet keine Sprachausgabe im Browser. Die Silben-Übung zeigt dann die Silbe an, statt sie vorzulesen.'}</p>
     </section>
 
@@ -760,8 +785,29 @@ views.parents = () => {
   set('#p-voice', 'change', (t) => { s.voice = t.checked; });
   set('#p-sound', 'change', (t) => { s.sound = t.checked; });
   set('#p-voicesel', 'change', (t) => { s.voiceName = t.value; refreshVoice(); say('Hallo! So klinge ich. Ansage: Lama.'); });
+  const stimmeTxt = () => {
+    const el = $('#p-stimmeinfo');
+    if (!el) return;
+    const i = stimmeInfo();
+    el.textContent = i.status === 'loading' ? `Wird geladen … ${Math.round(i.progress * 100)} %`
+      : i.status === 'error' ? `Fehler: ${i.error} – bis dahin spricht die Stimme vom Tablet.`
+        : i.status === 'ready' ? (i.warm.total && i.warm.done < i.warm.total ? `Bereit ✓ · Silben und Wörter werden vorbereitet: ${i.warm.done} von ${i.warm.total}` : 'Bereit ✓')
+          : '';
+  };
+  stimmeTxt();
+  let wasReady = stimmeInfo().status === 'ready';
+  if (stimmeOff) stimmeOff();
+  stimmeOff = onStimme(() => {
+    if (current !== 'parents') { stimmeOff(); stimmeOff = null; return; }
+    stimmeTxt();
+    const r = stimmeInfo().status === 'ready';
+    if (r && !wasReady) testVoice();
+    wasReady = r;
+  });
+  $('#p-stimme').onchange = (e) => { wasReady = false; useStimme(e.target.value); stimmeTxt(); };
+  const testVoice = () => say(['Hallo! Ich bin der Lern-Dino.', 'Ansage:', W('Lama'), SY(['La', 'ma']), 'Und jetzt Silben:', ...['ru', 'mu', 'la', 'so', 'wi', 'am'].map(S)]);
   $('#p-test').onclick = () => {
-    say('Hallo! Ich bin der Lern-Dino. Ansage: Lama. Und jetzt Silben: ' + ['ru', 'mu', 'la', 'so', 'wi', 'am'].map(syllableSound).join(', ') + '.');
+    testVoice();
     if (!canSpeak()) $('#p-voiceinfo').textContent = 'Sprachausgabe ist ausgeschaltet oder nicht verfügbar.';
   };
   app.querySelectorAll('.lchip').forEach((b) => {

@@ -1,7 +1,10 @@
 // Service Worker: App funktioniert offline. Alle Dateien einer Version liegen gemeinsam im Cache.
 // Eine neue Version wird im Hintergrund vollständig geladen und wartet dann, bis in der App
 // "Aktualisieren" gedrückt wird (oder die App ganz geschlossen wurde). Bei jeder Änderung CACHE erhöhen!
-const CACHE = 'lernwelt-v8';
+const CACHE = 'lernwelt-v9';
+// Die natürliche Stimme (Engine in vendor/ und das Stimm-Modell) ist groß und ändert sich nicht mit jeder Version.
+// Sie liegt in einem eigenen Cache, der bei Updates erhalten bleibt, und wird nur geladen, wenn sie eingeschaltet wird.
+const VOICE_CACHE = 'lernwelt-stimme';
 const ASSETS = [
   './',
   'index.html',
@@ -9,6 +12,9 @@ const ASSETS = [
   'css/app.css',
   'js/app.js',
   'js/audio.js',
+  'js/laut.js',
+  'js/stimme.js',
+  'js/tts-worker.js',
   'js/content.js',
   'js/games.js',
   'js/glyphs.js',
@@ -36,7 +42,7 @@ self.addEventListener('message', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== VOICE_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -44,6 +50,18 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (new URL(req.url).pathname.includes('/vendor/')) {
+    e.respondWith(
+      caches.open(VOICE_CACHE).then(async (cache) => {
+        const cached = await cache.match(req, { ignoreSearch: true });
+        if (cached) return cached;
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      }),
+    );
+    return;
+  }
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });
