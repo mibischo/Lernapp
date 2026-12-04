@@ -1,0 +1,9 @@
+﻿{
+  "id": "",
+  "name": "",
+  "model": "eleven_multilingual_v2",
+  "format": "mp3_44100_64",
+  "languageCode": "de",
+  "context": "Wir üben deutsche Wörter für die Schule.",
+  "settings": { "stability": 0.6, "similarity_boost": 0.8, "style": 0, "speed": 0.95 }
+}

@@ -5,7 +5,7 @@ import {
 } from './store.js';
 import { initSync, syncNow, syncStatus, onSync, connect, disconnect, forgetProfile } from './sync.js';
 import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
-import { VOICES, AZURE_VOICES, engineMB, chosenVoice, useStimme, stimmeInfo, onStimme, setWarmList, startWarm, toJob, azureConf, setAzureConf, exportPack, importPack } from './stimme.js';
+import { VOICES, AZURE_VOICES, engineMB, chosenVoice, useStimme, stimmeInfo, onStimme, setWarmList, startWarm, toJob, azureConf, setAzureConf, exportPack, importPack, elevenConf, setElevenConf, paket, setElevenAllow } from './stimme.js';
 import { textSVG, hasGlyph } from './glyphs.js';
 import { ADVENT, DOOR_ORDER, adv, adventDay, adventSeason, adventStatus, canOpen, openDoor, credits, readyDoor, roundsToNext } from './advent.js';
 import { unlockState, unlockNext, anlaut } from './unlock.js';
@@ -130,6 +130,11 @@ function warmJobs() {
   return jobs.filter((j) => { const k = j.ipa || j.text; return !seen.has(k) && seen.add(k); });
 }
 setWarmList(warmJobs);
+// Mitgelieferte Stimme (ElevenLabs): Am Gerät dürfen nur die eigenen Lernwörter nacherzeugt werden
+setElevenAllow((job) => {
+  const k = job.ipa || job.text;
+  return state.lists.some((l) => l.words.some((w) => plain(w) && (k === W(plain(w)).text || k === SY(w.split('-')).ipa)));
+});
 
 // ---------------------------------------------------------------- Eigene Stimme aufnehmen
 
@@ -235,8 +240,9 @@ views.record = async () => {
 
 // ---------------------------------------------------------------- Startseite
 
-function greeting() {
-  const name = state.name ? ` ${state.name}` : '';
+/** Begrüßung. Zum Vorlesen ohne Namen (withName = false), damit der Satz im Stimm-Paket vorkommt. */
+function greeting(withName = true) {
+  const name = withName && state.name ? ` ${state.name}` : '';
   const d = day();
   const up = upcomingList();
   if (d.rounds >= state.settings.goal) return `Tagesziel geschafft${name ? ',' + name : ''}! Du bist spitze!`;
@@ -317,7 +323,7 @@ views.home = () => {
     </div>
   </div>`;
 
-  app.querySelector('#dino').onclick = () => { sfx.tap(); say(hello); };
+  app.querySelector('#dino').onclick = () => { sfx.tap(); say(greeting(false)); };
   app.querySelector('#today').onclick = () => {
     sfx.tap();
     session = dailyPlan();
@@ -380,7 +386,7 @@ views.setup = (add = false) => {
   });
   app.querySelector('#ok').onclick = () => {
     createProfile(app.querySelector('#name').value.trim(), avatar);
-    say(`Hallo ${state.name}! Schön, dass du da bist!`);
+    say('Hallo! Schön, dass du da bist!');
     go('home', null, false);
   };
   if (add) app.querySelector('#s-cancel').onclick = () => go('parents', null, false);
@@ -639,7 +645,7 @@ views.advent = () => {
     b.onclick = () => {
       const d = Number(b.dataset.d);
       if (a.open[d]) { sfx.tap(); say(ADVENT[d - 1][1]); return; }
-      if (d > t) { sfx.no(); say(`Das Türchen ${d} ist erst am ${MONTH_DAY(d)} dran.`); shake(b); return; }
+      if (d > t) { sfx.no(); say('Dieses Türchen ist erst später dran.'); shake(b); return; }
       if (!canOpen(d)) {
         sfx.no();
         shake(b);
@@ -656,7 +662,7 @@ views.advent = () => {
         app.querySelector('.page').insertAdjacentHTML('beforeend', `<div class="adv-pop"><div class="res-card">
           <div class="adv-big">${emo}</div><h1>${esc(name)}!</h1>
           <div class="res-btns"><button class="btn go wide" id="hang">An den Christbaum hängen 🎄</button><button class="btn ghost" id="stay">Später</button></div></div></div>`);
-        say(`Türchen ${d}: ${name}!`);
+        say(name);
         app.querySelector('#hang').onclick = () => { sfx.tap(); go('tree'); };
         app.querySelector('#stay').onclick = () => { sfx.tap(); views.advent(); };
       }, 700);
@@ -820,7 +826,7 @@ function showResult(round, res) {
   sfx.star();
   setTimeout(() => {
     if (stk || res.goalHit) { sfx.fanfare(); confetti(stk ? [stk[0], '⭐', '🎉'] : undefined); }
-    say([stk ? `${praise} Ein neuer Sticker: ${stk[1]}!` : res.goalHit ? `${praise} Tagesziel geschafft!` : praise, res.door ? 'Du darfst ein Türchen im Adventkalender aufmachen!' : '']);
+    say([praise, ...(stk ? ['Ein neuer Sticker:', stk[1]] : res.goalHit ? ['Tagesziel geschafft!'] : []), res.door ? 'Du darfst ein Türchen im Adventkalender aufmachen!' : '']);
   }, 900);
   const on = (id, fn) => { const b = app.querySelector('#' + id); if (b) b.onclick = () => { sfx.tap(); fn(); }; };
   on('next', () => start(session.shift(), true));
@@ -907,13 +913,17 @@ views.parents = () => {
       <label class="chk"><input id="p-pen" type="checkbox" ${s.penOnly ? 'checked' : ''}> Nur der Stift schreibt (Handballen wird ignoriert, sobald ein Stift erkannt wurde)</label>
       <label class="chk"><input id="p-voice" type="checkbox" ${s.voice ? 'checked' : ''}> Sprachausgabe (Anweisungen und Ansage vorlesen)</label>
       <label class="chk"><input id="p-sound" type="checkbox" ${s.sound ? 'checked' : ''}> Töne</label>
-      <label>Stimme <select id="p-stimme"><option value="">Stimme vom Tablet</option>${opt('azure', chosenVoice(), 'KI-Stimme von Microsoft (Azure) – empfohlen')}<optgroup label="Offline-Stimmen (einfacher)">${VOICES.map((v) => opt(v.id, chosenVoice(), `${v.name} – ca. ${v.mb} MB`)).join('')}</optgroup></select></label>
+      <label>Stimme <select id="p-stimme"><option value="">Stimme vom Tablet</option>${paket() ? opt('eleven', chosenVoice(), `KI-Stimme ${paket().voice.name || ''} (in der App enthalten)`) : ''}${opt('azure', chosenVoice(), 'KI-Stimme von Microsoft (Azure) – empfohlen')}<optgroup label="Offline-Stimmen (einfacher)">${VOICES.map((v) => opt(v.id, chosenVoice(), `${v.name} – ca. ${v.mb} MB`)).join('')}</optgroup></select></label>
       <div id="p-az" class="azbox" ${chosenVoice() === 'azure' ? '' : 'hidden'}>
         <label>KI-Stimme <select id="p-azv">${AZURE_VOICES.map((v) => opt(v.id, azureConf().voice, v.name)).join('')}</select></label>
         <label>Schlüssel <input id="p-azk" type="password" autocomplete="off" placeholder="nur zum Erzeugen nötig" value="${esc(azureConf().key)}"></label>
         <label>Region <input id="p-azr" type="text" autocomplete="off" autocapitalize="off" value="${esc(azureConf().region)}"></label>
         <p class="hint">Mit Schlüssel erzeugt die App alle Silben, Wörter und Ansagen einmal (das Gratis-Kontingent erlaubt nur wenige pro Minute, beim ersten Mal also eine Weile offen lassen) und speichert sie. Neue Lernwörter kommen automatisch dazu, wenn das Gerät online ist. Als Stimm-Paket exportiert, läuft alles auf dem Tablet auch ohne Schlüssel und ohne Internet. Schlüssel: portal.azure.com → Ressource „Speech“ anlegen (Tarif F0 ist gratis) → „Schlüssel und Endpunkt“ → Schlüssel 1 und Region (z. B. westeurope). Der Schlüssel bleibt nur auf diesem Gerät.</p>
         <div class="azbtns"><button class="btn ghost" id="p-azexp">📦 Stimm-Paket exportieren</button><button class="btn ghost" id="p-azimp">📥 Stimm-Paket importieren</button><input id="p-azfile" type="file" accept=".dinostimme,application/octet-stream" hidden></div>
+      </div>
+      <div id="p-el" class="azbox" ${chosenVoice() === 'eleven' ? '' : 'hidden'}>
+        <p class="hint">Diese Stimme kommt fertig mit der App mit (${paket() ? paket().count : 0} Aufnahmen) und braucht weder Schlüssel noch Internet. Nur eigene Lernwörter, die nicht im Paket sind, liest die Stimme vom Tablet. Mit einem ElevenLabs-Schlüssel erzeugt die App diese Wörter einmalig mit derselben Stimme und speichert sie. Der Schlüssel bleibt nur auf diesem Gerät.</p>
+        <label>ElevenLabs-Schlüssel <input id="p-elk" type="password" autocomplete="off" placeholder="nur für eigene Lernwörter" value="${esc(elevenConf().key)}"></label>
       </div>
       <p class="hint" id="p-stimmeinfo"></p>
       <p class="hint" id="p-piperinfo" ${VOICES.some((v) => v.id === chosenVoice()) ? '' : 'hidden'}>Die Offline-Stimmen laufen direkt am Tablet. Beim ersten Einschalten werden einmalig ca. ${engineMB} MB plus die Stimme geladen (am besten im WLAN).</p>
@@ -977,12 +987,13 @@ views.parents = () => {
     const el = $('#p-stimmeinfo');
     if (!el) return;
     const i = stimmeInfo();
-    const az = i.provider === 'azure';
+    const az = i.provider === 'azure' || i.provider === 'eleven';
+    const noKey = i.provider === 'eleven' ? !elevenConf().key : !azureConf().key;
     el.textContent = i.status === 'loading' ? `Wird geladen … ${Math.round(i.progress * 100)} %`
       : i.status === 'error' ? `Fehler: ${i.error} – bis dahin spricht die Stimme vom Tablet.`
         : i.status === 'ready' ? (az && i.error ? `⚠️ ${i.error} ` : '')
           + (i.warm.total && i.warm.done < i.warm.total
-            ? `${az ? '' : 'Bereit ✓ · '}Silben, Wörter und Ansagen fertig: ${i.warm.done} von ${i.warm.total}${az && !azureConf().key ? ' – Fehlendes spricht die Tablet-Stimme (Schlüssel eintragen oder vollständiges Paket importieren)' : ''}`
+            ? `${az ? '' : 'Bereit ✓ · '}Silben, Wörter und Ansagen fertig: ${i.warm.done} von ${i.warm.total}${az && noKey ? (i.provider === 'eleven' ? ' – Fehlendes spricht die Tablet-Stimme' : ' – Fehlendes spricht die Tablet-Stimme (Schlüssel eintragen oder vollständiges Paket importieren)') : ''}`
             : 'Bereit ✓ – alles fertig')
           : '';
   };
@@ -999,6 +1010,7 @@ views.parents = () => {
   $('#p-stimme').onchange = (e) => {
     wasReady = false;
     $('#p-az').hidden = e.target.value !== 'azure';
+    $('#p-el').hidden = e.target.value !== 'eleven';
     $('#p-piperinfo').hidden = !VOICES.some((v) => v.id === e.target.value);
     useStimme(e.target.value);
     stimmeTxt();
@@ -1006,6 +1018,7 @@ views.parents = () => {
   $('#p-azv').onchange = (e) => { wasReady = false; setAzureConf({ voice: e.target.value }); stimmeTxt(); };
   $('#p-azk').onchange = (e) => { wasReady = false; setAzureConf({ key: e.target.value.trim() }); stimmeTxt(); };
   $('#p-azr').onchange = (e) => { wasReady = false; setAzureConf({ region: e.target.value.trim().toLowerCase().replace(/\s+/g, '') }); stimmeTxt(); };
+  $('#p-elk').onchange = (e) => { setElevenConf({ key: e.target.value.trim() }); stimmeTxt(); };
   $('#p-azexp').onclick = async () => {
     const blob = await exportPack();
     if (!blob) { $('#p-stimmeinfo').textContent = 'Noch nichts erzeugt – zuerst Schlüssel eintragen und warten, bis Silben und Wörter fertig sind.'; return; }

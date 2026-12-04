@@ -9,17 +9,16 @@ import { sfx, canSpeak } from './audio.js';
 import { syllableSound, syllablesSound, forms, ANLAUT, RAINBOW, COUNT_THINGS, wordBank, syllables, syllabify, isVowel, cap, pick, shuffle } from './content.js';
 
 import { recKeys, sylKey, wordKey } from './rec.js';
-import { syllableIPA, syllablesIPA, vowelIPA, sylPairs, sylIPA } from './laut.js';
+import { pW, pS, pSY, pVW } from './speech.js';
 import { stimmeReady } from './stimme.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // Wort bzw. Silbe ansagen: eigene Aufnahme, falls vorhanden, sonst Sprachausgabe
-export const W = (word) => ({ rec: wordKey(word), text: word + '.' });
-export const S = (syl) => ({ rec: sylKey(syl), text: syllableSound(syl), ipa: syllableIPA(syl), sy: [[syl, sylIPA(syl)]] });
-// Wort Silbe für Silbe ("Ba – na – ne"), langsamer und jede Silbe betont
-export const SY = (syls) => ({ text: syllablesSound(syls) + '.', ipa: syllablesIPA(syls), sy: sylPairs(syls), speed: 0.8 });
-// Selbstlaut als Laut ("ä"), nicht als Buchstabenname
-export const VW = (ch) => ({ text: ch, ipa: vowelIPA(ch), sy: [[ch, vowelIPA(ch)]], speed: 0.8 });
+// (die Sprech-Teile selbst stehen in speech.js, damit das Stimm-Paket genau dieselben enthält)
+export const W = (word) => (word ? { rec: wordKey(word), ...pW(word) } : '');
+export const S = (syl) => ({ rec: sylKey(syl), ...pS(syl) });
+export const SY = pSY;
+export const VW = pVW;
 const letterCands = () => [...new Set(state.settings.letters.flatMap((id) => (id === 'ß' ? ['ß'] : [...id.toUpperCase(), ...id.toLowerCase()])))];
 const DIGITS = [...'0123456789'];
 
@@ -80,7 +79,7 @@ export function roundLetter(L) {
   const head = (i) => `${big(pic(i)[1])}<div class="p-word">${pic(i)[0]}</div>`;
   const steps = [];
   if (lvl === 0) {
-    steps.push(traceStep(up, { color: RAINBOW[0], demo: true, prompt: head(0), speak: `${pic(0)[0]}. Schau zu und fahr nach!` }));
+    steps.push(traceStep(up, { color: RAINBOW[0], demo: true, prompt: head(0), speak: [W(pic(0)[0]), 'Schau zu und fahr nach!'] }));
     steps.push(traceStep(up, { color: RAINBOW[3], prompt: head(0), speak: 'Und noch einmal in Blau!' }));
     if (f.length > 1) {
       steps.push(traceStep(low, { color: RAINBOW[2], demo: true, prompt: head(1), speak: 'Jetzt klein.' }));
@@ -103,7 +102,7 @@ export function roundLetter(L) {
     for (let i = 0; i < 3; i++) {
       steps.push(boxStep(up + low, {
         prompt: head(i),
-        speak: `Womit fängt ${pic(i)[0]} an? Schreib den großen und den kleinen Buchstaben!`,
+        speak: [W(pic(i)[0]), 'Womit fängt das Wort an? Schreib den großen und den kleinen Buchstaben!'],
         cands: letterCands(),
       }));
     }
@@ -538,7 +537,7 @@ export function roundHaus() {
     steps.push(answerStep({
       prompt: `<div class="haus"><div class="haus-roof">${textSVG(String(n), { em: 1 })}</div>
         <div class="haus-row"><span>${left ? '?' : known}</span><span>${left ? known : '?'}</span></div></div>`,
-      speak: steps.length === 0 ? `Im Zahlenhaus wohnt die ${n}. ${a} und wie viel sind ${n}?` : `${a} und wie viel sind ${n}?`,
+      speak: [steps.length === 0 ? `Im Zahlenhaus wohnt die ${n}.` : '', `${a} und wie viel sind ${n}?`],
       answer: n - a,
       help: strip,
     }));
@@ -633,7 +632,7 @@ export function roundCalc(op) {
     const sign = op === 'plus' ? '+' : '-';
     steps.push(answerStep({
       prompt: `<div class="p-model">${textSVG(`${a} ${sign} ${b} =`, { em: 1, gap: 26 })}</div>`,
-      speak: `${a} ${op === 'plus' ? 'plus' : 'minus'} ${b}`,
+      speak: [String(a), op === 'plus' ? 'plus' : 'minus', String(b)],
       answer: op === 'plus' ? a + b : a - b,
       help: dots(a, b, sign),
     }));

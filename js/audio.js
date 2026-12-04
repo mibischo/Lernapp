@@ -122,7 +122,17 @@ function playBlob(blob) {
  * Bricht laufende Ansagen ab.
  */
 export async function say(input, opts = {}) {
-  const parts = (Array.isArray(input) ? input : [input]).filter(Boolean).map((p) => (typeof p === 'string' ? { text: p } : p));
+  let parts = (Array.isArray(input) ? input : [input]).filter(Boolean).map((p) => (typeof p === 'string' ? { text: p } : p));
+  if (!stimmeReady()) {
+    // Nur die Stimme vom Tablet: aufeinanderfolgende Textteile in einem Zug lesen ("3 plus 4")
+    const merged = [];
+    for (const p of parts) {
+      const last = merged[merged.length - 1];
+      const plainText = (x) => x && !x.rec && !x.ipa && !x.speed;
+      if (plainText(p) && plainText(last)) last.text += ' ' + p.text; else merged.push({ ...p });
+    }
+    parts = merged;
+  }
   hush();
   const my = seqNo;
   if (!state.settings.voice) return;

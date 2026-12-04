@@ -1,9 +1,12 @@
-// Natürliche Stimme. Zwei Quellen:
+// Natürliche Stimme. Drei Quellen:
+//   - ElevenLabs: fertiges Stimm-Paket, das mit der App mitkommt (voice/), am PC erzeugt. Kein Schlüssel am Gerät nötig.
 //   - Azure: KI-Stimme von Microsoft (online, mit eigenem Schlüssel). Alles Erzeugte wird gespeichert und lässt sich
 //     als Stimm-Paket exportieren und auf einem anderen Gerät (z. B. dem Tablet) ohne Schlüssel importieren.
 //   - Piper: läuft komplett im Browser (Worker), klingt einfacher.
 // Fertige Sätze liegen im Speicher und in der IndexedDB, Silben und Wörter werden im Hintergrund vorbereitet.
 // Die Einstellung gehört zum Gerät (nicht zum Kind-Profil).
+
+import { toJob, jobKey, elevenUrl, elevenBody } from './eleven.js';
 
 const HF = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/';
 export const VOICES = [
@@ -46,13 +49,27 @@ export const onStimme = (f) => { listeners.add(f); return () => listeners.delete
 export const stimmeInfo = () => ({ status, error, progress, voice: voiceId, provider, stored: stored.size, warm: warmInfo() });
 export const stimmeReady = () => status === 'ready';
 
-/** Aus einem Sprech-Teil ({text} oder {ipa, sy}) den Auftrag machen. Gleich für Ansage und Vorbereitung. */
-export function toJob(p, speed = 0.9) {
-  const sp = p.speed || speed;
-  if (p.ipa) return { ipa: p.ipa, sy: p.sy, speed: sp };
-  if (p.text) return { text: p.text, speed: sp };
-  return null;
+export { toJob };
+
+// ---------------------------------------------------------------- ElevenLabs (mitgeliefertes Stimm-Paket)
+// Die Aufnahmen werden am PC erzeugt (tools/voice-build.mjs) und als voice/*.dinostimme mit der App ausgeliefert.
+// Beim ersten Start liest die App das Paket ein; danach läuft alles ohne Schlüssel und ohne Internet.
+// Nur für eigene Lernwörter (Ansagen) kann am Gerät ein Schlüssel eingetragen werden.
+
+const EL_KEY = 'lernwelt.eleven'; // {key}
+const PAKET = 'lernwelt.paket'; // Beschreibung des eingelesenen Pakets: {hash, count, voice: {id, name, model, ...}}
+const readLS = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+const writeLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* egal */ } };
+export const elevenConf = () => ({ key: '', ...(readLS(EL_KEY) || {}) });
+export function setElevenConf(c) {
+  writeLS(EL_KEY, { ...elevenConf(), ...c });
+  if (provider === 'eleven') { error = ''; emit(); startWarm(); }
 }
+/** Das eingelesene mitgelieferte Paket oder null. */
+export const paket = () => readLS(PAKET);
+let elAllow = () => false;
+/** fn(job) -> true, wenn dieser Auftrag am Gerät nacherzeugt werden darf (die App erlaubt nur die Lernwörter). */
+export function setElevenAllow(fn) { elAllow = fn; }
 
 // ---------------------------------------------------------------- Ablage fertiger Sätze
 
@@ -85,7 +102,7 @@ async function idb(mode, fn) {
 const mem = new Map(); // Schlüssel -> {pcm, rate}
 let stored = new Set(); // Schlüssel, die in der IndexedDB liegen
 
-const keyOf = (job) => `${voiceId}|${job.speed || 1}|${job.ipa ? 'p:' + job.ipa : 't:' + job.text}`;
+const keyOf = (job) => voiceId + jobKey(job);
 
 function toInt16(pcm) {
   const o = new Int16Array(pcm.length);
@@ -221,6 +238,41 @@ function azureFetch(job) {
   return p;
 }
 
+function elevenFetch(job) {
+  const voice = (paket() || {}).voice;
+  const key = elevenConf().key;
+  const run = async () => {
+    if (!voice || !key) return null;
+    let plainOnly = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      let res;
+      try {
+        res = await fetch(elevenUrl(voice), {
+          method: 'POST',
+          headers: { 'xi-api-key': key, 'Content-Type': 'application/json' },
+          body: JSON.stringify(elevenBody(voice, job, plainOnly)),
+        });
+      } catch {
+        error = 'Keine Verbindung zu ElevenLabs.';
+        return null;
+      }
+      if (res.ok) { error = ''; return res.arrayBuffer(); }
+      if (res.status === 429) { await new Promise((r) => setTimeout(r, 3000 * (attempt + 1))); continue; }
+      if ((res.status === 400 || res.status === 422) && !plainOnly) { plainOnly = true; continue; } // nochmal ohne Zusätze (Sprache, Kontext)
+      const msg = await res.text().catch(() => '');
+      error = /quota/i.test(msg) ? 'Das Zeichen-Guthaben bei ElevenLabs ist aufgebraucht.'
+        : res.status === 401 || res.status === 403 ? 'Der ElevenLabs-Schlüssel stimmt nicht oder darf diese Stimme nicht verwenden.'
+          : `ElevenLabs meldet Fehler ${res.status}.`;
+      emit();
+      return null;
+    }
+    return null;
+  };
+  const p = azChain.then(run);
+  azChain = p.catch(() => {});
+  return p;
+}
+
 // ---------------------------------------------------------------- Ein- und ausschalten
 
 /** Stimme einschalten ('azure' oder eine Piper-Stimme) oder mit '' ausschalten. */
@@ -241,6 +293,16 @@ export function useStimme(id) {
     status = 'ready';
     emit();
     loadKeys().then(() => startWarm());
+    return;
+  }
+  if (id === 'eleven') {
+    const p = paket();
+    provider = 'eleven';
+    voiceId = p ? 'el:' + p.voice.id : 'el:';
+    status = p ? 'ready' : 'error';
+    if (!p) error = 'Das Stimm-Paket ist noch nicht geladen (einmal mit Internet öffnen).';
+    emit();
+    if (p) loadKeys().then(() => startWarm());
     return;
   }
   const v = VOICES.find((x) => x.id === id);
@@ -288,10 +350,11 @@ export async function synth(job, prio = 0) {
     const a = await fromStore(key).catch(() => null);
     if (a) { remember(key, a); return a; }
   }
-  if (provider === 'azure') {
-    if (!azureConf().key) return null;
+  if (provider === 'azure' || provider === 'eleven') {
+    const el = provider === 'eleven';
+    if (el ? !elevenConf().key || !elAllow(job) : !azureConf().key) return null;
     if (!pendingAz.has(key)) {
-      pendingAz.set(key, azureFetch(job).then(async (mp3) => {
+      pendingAz.set(key, (el ? elevenFetch(job) : azureFetch(job)).then(async (mp3) => {
         if (mp3) {
           await idb('readwrite', (s) => s.put({ mp3 }, key));
           stored.add(key);
@@ -338,14 +401,16 @@ export async function startWarm() {
   warmDone = jobs.filter(synthCached).length;
   emit();
   if (provider === 'azure' && !azureConf().key) return; // nur abspielen, was im Paket ist
+  if (provider === 'eleven' && !elevenConf().key) return;
   for (const job of jobs) {
     if (my !== warmRun || status !== 'ready') return;
     if (synthCached(job)) continue;
+    if (provider === 'eleven' && !elAllow(job)) continue; // am Gerät werden nur die Lernwörter nacherzeugt
     // nur arbeiten, wenn gerade nichts anderes gesprochen wird
     while (busy || queue.length || pendingAz.size) await new Promise((r) => setTimeout(r, 300));
     if (my !== warmRun) return;
     const a = await synth(job, 9);
-    if (!a && provider === 'azure') { emit(); return; } // Fehler (Schlüssel, offline): später nochmal
+    if (!a && provider !== 'piper') { emit(); return; } // Fehler (Schlüssel, offline): später nochmal
     warmDone++;
     if (warmDone % 5 === 0 || warmDone === warmTotal) emit();
   }
@@ -358,7 +423,7 @@ export async function startWarm() {
 const MAGIC = 'DINOSTIMME1\n';
 
 export async function exportPack() {
-  if (provider !== 'azure') return null;
+  if (provider !== 'azure' && provider !== 'eleven') return null;
   const items = [];
   const blobs = [];
   for (const k of [...stored]) {
@@ -374,7 +439,41 @@ export async function exportPack() {
 
 /** Paket einlesen und die Stimme darauf umschalten. Liefert die Anzahl der Sätze. */
 export async function importPack(file) {
-  const buf = await file.arrayBuffer();
+  const head = await storePack(await file.arrayBuffer());
+  if (head.voice.startsWith('el:')) {
+    writeLS(PAKET, { hash: 'import', count: head.items.length, voice: { ...((paket() || {}).voice || {}), id: head.voice.slice(3) } });
+    useStimme('eleven');
+    return head.items.length;
+  }
+  try { localStorage.setItem(AZ_KEY, JSON.stringify({ ...azureConf(), voice: head.voice.replace(/^az:/, '') })); } catch { /* egal */ }
+  useStimme('azure');
+  return head.items.length;
+}
+
+/** Mitgeliefertes Paket (voice/index.json) einlesen, wenn es neu ist. Beim allerersten Mal wird die Stimme gleich eingeschaltet. */
+export async function initBundle() {
+  let idx;
+  try { idx = await (await fetch('voice/index.json')).json(); } catch { return; }
+  if (!idx || !idx.file || !idx.hash) return;
+  const cur = paket();
+  if (cur && cur.hash === idx.hash) return;
+  let buf;
+  try {
+    const res = await fetch(`voice/${idx.file}?h=${idx.hash}`);
+    if (!res.ok) return;
+    buf = await res.arrayBuffer();
+  } catch { return; } // offline: beim nächsten Start
+  let head;
+  try { head = await storePack(buf); } catch { return; }
+  // Aufnahmen einer früheren, anderen Paket-Stimme entfernen
+  const old = ((await idb('readonly', (s) => s.getAllKeys())) || []).filter((k) => k.startsWith('el:') && !k.startsWith(head.voice + '|'));
+  if (old.length) await idb('readwrite', (s) => { old.forEach((k) => s.delete(k)); return null; });
+  writeLS(PAKET, { hash: idx.hash, count: head.items.length, voice: idx.voice });
+  if ((!cur && !chosenVoice()) || chosenVoice() === 'eleven') useStimme('eleven');
+  else emit();
+}
+
+async function storePack(buf) {
   const bytes = new Uint8Array(buf);
   const dec = new TextDecoder();
   if (dec.decode(bytes.slice(0, MAGIC.length)) !== MAGIC) throw new Error('Das ist kein Stimm-Paket der Dino-Lernwelt.');
@@ -392,9 +491,8 @@ export async function importPack(file) {
       return null;
     });
   }
-  try { localStorage.setItem(AZ_KEY, JSON.stringify({ ...azureConf(), voice: head.voice.replace(/^az:/, '') })); } catch { /* egal */ }
-  useStimme('azure');
-  return head.items.length;
+  return head;
 }
 
 if (chosenVoice()) useStimme(chosenVoice());
+initBundle();
