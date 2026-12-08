@@ -3,6 +3,7 @@ import {
   state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS,
   profiles, activeId, switchProfile, createProfile, deleteProfile, AVATARS,
 } from './store.js';
+import { CARD_COST, RARITY, initCards, onCards, allCards, ownedCards, takeCard, cardHTML, packInfo, importCardPack, removeCardPack } from './cards.js';
 import { initSync, syncNow, syncStatus, onSync, connect, disconnect, forgetProfile } from './sync.js';
 import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
 import { VOICES, AZURE_VOICES, engineMB, chosenVoice, useStimme, stimmeInfo, onStimme, setWarmList, startWarm, toJob, azureConf, setAzureConf, exportPack, importPack, elevenConf, setElevenConf, paket, setElevenAllow } from './stimme.js';
@@ -44,7 +45,7 @@ function go(view, arg, push = true) {
 }
 window.addEventListener('popstate', () => {
   const v = location.hash.slice(1);
-  go(['letters', 'digits', 'lists', 'album', 'parents', 'who', 'advent', 'tree'].includes(v) && activeId() ? v : 'home', null, false);
+  go(['letters', 'digits', 'lists', 'album', 'cards', 'parents', 'who', 'advent', 'tree'].includes(v) && activeId() ? v : 'home', null, false);
 });
 
 function confetti(chars = ['⭐', '🎉', '✨', '🎈']) {
@@ -290,12 +291,20 @@ views.home = () => {
       </button>
       <div class="side">
         <div class="week">${week().map((w) => `<div class="wd ${w.today ? 'today' : ''} ${w.done ? 'done' : ''}"><span>${w.name}</span><em>${w.done ? '😊' : w.today ? '🙂' : w.future ? '' : '·'}</em></div>`).join('')}</div>
+        <div class="eggrow">
         <button class="eggcard" id="album">
           <span class="egg">${next ? '🥚' : '🏆'}</span>
           <span class="eggt"><b>Stickerbuch</b>
             <span class="eggbar"><i style="width:${next ? Math.min(100, (state.egg / EGG_COST) * 100) : 100}%"></i></span>
-            <small>${state.stickers.length} von ${STICKERS.length} gesammelt</small></span>
+            <small>${state.stickers.length} von ${STICKERS.length}</small></span>
         </button>
+        <button class="eggcard" id="cards">
+          <span class="egg cardi">🃏</span>
+          <span class="eggt"><b>Sammelkarten</b>
+            <span class="eggbar kbar"><i style="width:${ownedCards().length < allCards().length ? Math.min(100, ((state.cardPts || 0) / CARD_COST) * 100) : 100}%"></i></span>
+            <small>${ownedCards().length} von ${allCards().length}</small></span>
+        </button>
+        </div>
       </div>
     </section>
 
@@ -330,6 +339,7 @@ views.home = () => {
     start(session.shift(), true);
   };
   app.querySelector('#album').onclick = () => go('album');
+  app.querySelector('#cards').onclick = () => { sfx.tap(); go('cards'); };
   if (advOn) app.querySelector('#advent').onclick = () => { sfx.tap(); go('advent'); };
   if (many) app.querySelector('#who').onclick = () => { sfx.tap(); go('who'); };
   app.querySelectorAll('.tile').forEach((b) => {
@@ -550,6 +560,34 @@ views.lists = () => {
   bindBack();
   app.querySelectorAll('.lgo').forEach((b) => {
     b.onclick = () => { sfx.tap(); start(() => roundWords(state.lists.find((l) => l.id === b.dataset.id), !!b.dataset.a)); };
+  });
+};
+
+// Sammelkarten: alle Karten als Raster; gesammelte zeigen ihr Bild, die anderen die Rückseite.
+views.cards = () => {
+  const all = allCards();
+  const have = new Set(state.cards || []);
+  const n = all.filter((c) => have.has(c.id)).length;
+  app.innerHTML = (`
+  <div class="cardsv">
+    <header class="bar"><button class="back" id="back" aria-label="Zurück">←</button><h1>Sammelkarten</h1>
+      <span class="chip">🃏 ${n} von ${all.length}</span>
+      ${n < all.length ? `<span class="cards-next"><span class="eggbar kbar"><i style="width:${Math.min(100, ((state.cardPts || 0) / CARD_COST) * 100)}%"></i></span><small>noch ${Math.max(0, CARD_COST - (state.cardPts || 0))} ⭐ bis zur nächsten Karte</small></span>` : '<span class="chip">🏆 Alle gesammelt!</span>'}
+    </header>
+    <div class="cardgrid">${all.map((c) => cardHTML(c, have.has(c.id))).join('')}</div>
+  </div>`);
+  bindBack();
+  app.querySelectorAll('.cardgrid .tc').forEach((el) => {
+    el.onclick = () => {
+      const c = all.find((x) => x.id === el.dataset.id);
+      if (!have.has(c.id)) { sfx.no(); shake(el); return; }
+      sfx.tap();
+      const ov = document.createElement('div');
+      ov.className = 'cardzoom';
+      ov.innerHTML = cardHTML(c, true, 'big') + `<span class="cz-rar r${c.stufe}">${RARITY[c.stufe]}</span>`;
+      ov.onclick = () => ov.remove();
+      app.appendChild(ov);
+    };
   });
 };
 
@@ -797,6 +835,7 @@ views.play = async (round) => {
   const before = adventSeason() ? credits() : 0;
   const res = finishRound(round.id.split(':')[0], stars);
   res.door = adventSeason() && credits() > before && readyDoor();
+  res.card = takeCard();
   showResult(round, res);
 };
 
@@ -816,8 +855,11 @@ function showResult(round, res) {
       ${res.door ? '<button class="res-door" id="door">🎄 Ein Türchen im Adventkalender ist frei! 🚪</button>' : ''}
       ${stk ? `<div class="res-stk"><div class="hatch"><span class="h-egg">🥚</span><span class="h-new">${stk[0]}</span></div><b>Neuer Sticker: ${esc(stk[1])}!</b></div>`
     : `<div class="res-egg"><span>🥚</span><span class="eggbar"><i style="width:${Math.min(100, (state.egg / EGG_COST) * 100)}%"></i></span><small>noch ${Math.max(0, EGG_COST - state.egg)} ⭐</small></div>`}
+      ${res.card ? `<div class="res-newcard">${cardHTML(res.card, true, 'flip')}<b>Neue Karte: ${esc(res.card.titel)}!</b></div>`
+    : ownedCards().length < allCards().length ? `<div class="res-egg small"><span>🃏</span><span class="eggbar kbar"><i style="width:${Math.min(100, ((state.cardPts || 0) / CARD_COST) * 100)}%"></i></span><small>noch ${Math.max(0, CARD_COST - (state.cardPts || 0))} ⭐</small></div>` : ''}
       <div class="res-btns">
         ${stk ? '<button class="btn go wide" id="stick">Einkleben 📒</button>' : ''}
+        ${res.card ? '<button class="btn go wide" id="tocards">Ins Album 🃏</button>' : ''}
         ${more ? '<button class="btn go wide" id="next">Weiter ▶</button>' : '<button class="btn go wide" id="home">Fertig 🏠</button>'}
         ${more ? '<button class="btn ghost" id="home">🏠</button>' : '<button class="btn ghost" id="again">Noch eine Runde ↻</button>'}
       </div>
@@ -825,13 +867,14 @@ function showResult(round, res) {
   </div>`;
   sfx.star();
   setTimeout(() => {
-    if (stk || res.goalHit) { sfx.fanfare(); confetti(stk ? [stk[0], '⭐', '🎉'] : undefined); }
+    if (stk || res.goalHit || res.card) { sfx.fanfare(); confetti(stk ? [stk[0], '⭐', '🎉'] : res.card ? ['🃏', '⭐', '🚲'] : undefined); }
     say([praise, ...(stk ? ['Ein neuer Sticker:', stk[1]] : res.goalHit ? ['Tagesziel geschafft!'] : []), res.door ? 'Du darfst ein Türchen im Adventkalender aufmachen!' : '']);
   }, 900);
   const on = (id, fn) => { const b = app.querySelector('#' + id); if (b) b.onclick = () => { sfx.tap(); fn(); }; };
   on('next', () => start(session.shift(), true));
   on('home', () => go('home'));
   on('stick', () => go('album'));
+  on('tocards', () => go('cards'));
   on('door', () => go('advent'));
   on('again', () => { const g = freeGames(); start(pick(g)[1]); });
 }
@@ -941,6 +984,13 @@ views.parents = () => {
       <label class="chk"><input id="p-own" type="checkbox" ${s.ownVoice !== false ? 'checked' : ''}> Eigene Aufnahmen verwenden</label>
     </section>
 
+    <section><h2>Sammelkarten</h2>
+      <p class="hint">15 gezeichnete Trick-Karten gehören zur App. Zusätzlich kannst du ein Karten-Paket mit eigenen Fotos laden (Datei .dinokarten, am PC mit tools/cards-build.py erzeugt). Das Paket bleibt nur auf diesem Gerät und wird nicht mitgesichert; welche Karten schon gesammelt sind, steht im Profil.</p>
+      <p id="p-cardinfo">${packInfo() ? `Geladen: „${esc(packInfo().name)}“ mit ${packInfo().count} Karten.` : 'Kein Foto-Paket geladen.'} Gesammelt: ${ownedCards().length} von ${allCards().length}.</p>
+      <label class="btn ghost filebtn">🃏 Karten-Paket laden<input id="p-cardfile" type="file" accept=".dinokarten,application/octet-stream" hidden></label>
+      ${packInfo() ? '<button class="btn ghost danger" id="p-cardrm">Foto-Paket entfernen</button>' : ''}
+    </section>
+
     <section><h2>Fortschritt</h2>
       <p>⭐ ${state.stars} Sterne · 🔥 ${streak()} Tage in Folge · ${state.stickers.length} Sticker</p>
       <table class="days">${days.map(([k, d]) => `<tr><td>${niceDate(k)}</td><td>${d.rounds} Runden</td><td>${d.stars} ⭐</td><td>${d.rounds >= s.goal ? '😊' : ''}</td></tr>`).join('') || '<tr><td>Noch keine Übungen.</td></tr>'}</table>
@@ -969,6 +1019,20 @@ views.parents = () => {
     };
   });
   $('#p-newkid').onclick = () => go('setup', true, false);
+  $('#p-cardfile').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const n = await importCardPack(await file.arrayBuffer());
+      alert(`${n} Karten geladen.`);
+    } catch (err) { alert('Das hat nicht geklappt: ' + err.message); }
+    if (current === 'parents') views.parents();
+  };
+  if ($('#p-cardrm')) $('#p-cardrm').onclick = async () => {
+    if (!confirm('Foto-Paket von diesem Gerät entfernen? Die gesammelten Karten bleiben im Profil gemerkt.')) return;
+    await removeCardPack();
+    views.parents();
+  };
   syncBox($('#p-sync'), (r) => { if (r.changed && current === 'parents') views.parents(); });
   set('#p-goal', 'change', (t) => { s.goal = Number(t.value); });
   set('#p-self', 'change', (t) => { s.selfUnlock = Number(t.value); });
@@ -1127,6 +1191,8 @@ document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')
 // (zum Testen lokal: Seite mit ?sw aufrufen)
 if (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw')) initUpdates();
 initSync();
+onCards(() => { if (current === 'home' || current === 'cards') views[current](); });
+initCards();
 // Kommt ein neuerer Stand vom anderen Gerät, die Start- oder Auswahlseite neu zeichnen (nicht mitten in einer Runde)
 onSync(({ changed }) => {
   if (changed && ['home', 'who'].includes(current)) go(activeId() && (current === 'home' || profiles().length > 1) ? current : 'home', null, false);

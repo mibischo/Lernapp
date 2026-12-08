@@ -37,6 +37,8 @@ const defaults = () => ({
   stickers: [],
   placed: {}, // eingeklebte Sticker: {Nummer: {p: Seite, x, y}}
   advent: null, // Adventkalender: {y: Jahr, open: {Tür: Datum}, tree: {Tür: {x, y}}}
+  cards: [], // gesammelte Sammelkarten (Nummern)
+  cardPts: 0, // Sterne auf dem Weg zur nächsten Karte
   unlocks: [], // selbst freigeschaltete Buchstaben: [{id, d: Datum}]
   days: {},
   played: {},
@@ -144,7 +146,7 @@ export function importProfile(data) {
 
 export function resetProgress() {
   const d = defaults();
-  Object.assign(state, { items: d.items, stars: 0, egg: 0, stickers: [], placed: {}, days: {}, played: {}, advent: null, unlocks: [] });
+  Object.assign(state, { items: d.items, stars: 0, egg: 0, stickers: [], placed: {}, cards: [], cardPts: 0, days: {}, played: {}, advent: null, unlocks: [] });
   save();
 }
 
@@ -183,6 +185,7 @@ export function finishRound(gameId, stars) {
   state.days[key] = d;
   state.stars += stars + bonus;
   state.egg += stars + bonus;
+  state.cardPts = (state.cardPts || 0) + stars + bonus;
   state.played[gameId] = (state.played[gameId] || 0) + 1;
   let sticker = null;
   if (state.egg >= EGG_COST && state.stickers.length < STICKERS.length) {

@@ -100,8 +100,10 @@ export function merge(a, b) {
   }
   const unlocks = [...(alt.unlocks || [])];
   for (const u of neu.unlocks || []) if (!unlocks.some((x) => x.id === u.id)) unlocks.push(u);
+  const cards = [...new Set([...(alt.cards || []), ...(neu.cards || [])])];
   return {
-    ...neu, items, days, played, placed, advent, unlocks,
+    ...neu, items, days, played, placed, advent, unlocks, cards,
+    cardPts: Math.max(neu.cardPts || 0, alt.cardPts || 0),
     stars: Math.max(neu.stars, alt.stars),
     stickers: more.stickers,
     egg: neu.stickers.length === alt.stickers.length ? Math.max(neu.egg, alt.egg) : more.egg,
