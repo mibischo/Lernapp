@@ -582,6 +582,7 @@ views.cards = () => {
       const c = all.find((x) => x.id === el.dataset.id);
       if (!have.has(c.id)) { sfx.no(); shake(el); return; }
       sfx.tap();
+      if (c.svg) say(c.titel); // die gezeichneten Karten sind im Stimm-Paket
       const ov = document.createElement('div');
       ov.className = 'cardzoom';
       ov.innerHTML = cardHTML(c, true, 'big') + `<span class="cz-rar r${c.stufe}">${RARITY[c.stufe]}</span>`;
@@ -868,7 +869,8 @@ function showResult(round, res) {
   sfx.star();
   setTimeout(() => {
     if (stk || res.goalHit || res.card) { sfx.fanfare(); confetti(stk ? [stk[0], '⭐', '🎉'] : res.card ? ['🃏', '⭐', '🚲'] : undefined); }
-    say([praise, ...(stk ? ['Ein neuer Sticker:', stk[1]] : res.goalHit ? ['Tagesziel geschafft!'] : []), res.door ? 'Du darfst ein Türchen im Adventkalender aufmachen!' : '']);
+    say([praise, ...(stk ? ['Ein neuer Sticker:', stk[1]] : res.goalHit ? ['Tagesziel geschafft!'] : []),
+      ...(res.card ? (res.card.svg ? ['Eine neue Sammelkarte:', res.card.titel] : ['Eine neue Sammelkarte!']) : []), res.door ? 'Du darfst ein Türchen im Adventkalender aufmachen!' : '']);
   }, 900);
   const on = (id, fn) => { const b = app.querySelector('#' + id); if (b) b.onclick = () => { sfx.tap(); fn(); }; };
   on('next', () => start(session.shift(), true));

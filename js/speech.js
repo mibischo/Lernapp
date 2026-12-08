@@ -38,12 +38,16 @@ export const PHRASES = [
   'Hallo! Üben wir heute?', "Weiter geht's!", 'Tagesziel geschafft! Du bist spitze!', 'Hallo! Schön, dass du da bist!',
   'Heute ist Ansage! Üben wir die Wörter?', 'Morgen ist Ansage! Üben wir die Wörter?',
   'In 2 Tagen ist Ansage! Üben wir die Wörter?', 'In 3 Tagen ist Ansage! Üben wir die Wörter?', 'In 4 Tagen ist Ansage! Üben wir die Wörter?',
-  'Ein neuer Sticker:', 'Tagesziel geschafft!', 'Hallo! Ich bin der Lern-Dino.', 'Und jetzt Silben:',
+  'Ein neuer Sticker:', 'Eine neue Sammelkarte:', 'Eine neue Sammelkarte!', 'Tagesziel geschafft!', 'Hallo! Ich bin der Lern-Dino.', 'Und jetzt Silben:',
   // Adventkalender
   'Du darfst ein Türchen im Adventkalender aufmachen!', 'Dieses Türchen ist erst später dran.',
   'Mach noch eine Runde, dann darfst du ein Türchen aufmachen!', 'Für heute sind alle Türchen offen. Morgen geht es weiter!',
   'Wow! Dein Christbaum ist fertig. Frohe Weihnachten!',
 ];
+
+/** Namen der gezeichneten Sammelkarten (müssen zu den Titeln in cards.js passen). */
+export const TRICK_NAMES = ['Wheelie', 'Manual', 'Bunny Hop', 'Stoppie', 'Drop', 'Treppen-Ride', 'Tabletop', 'Whip',
+  'No-Hander', 'Barspin', 'Superman', 'Tailwhip', 'Balance', '360', 'Backflip'];
 
 /** Alle Aufträge des Stimm-Pakets, das Wichtigste zuerst (falls das Guthaben nicht für alles reicht). */
 export function allJobs() {
@@ -61,6 +65,7 @@ export function allJobs() {
   bank.forEach((w) => add(pW(w.word)));
   Object.values(ANLAUT).flat().forEach(([w]) => add(pW(w)));
   STICKERS.forEach(([, name]) => say(name));
+  TRICK_NAMES.forEach(say);
 
   // Silbentafel (in der Silben-Übung langsamer gesprochen)
   syllables(ALPHABET).forEach((s) => add(pS(s), 0.75));
