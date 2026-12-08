@@ -19,6 +19,7 @@ const defaults = () => ({
     mathMax: 10,
     minus: false,
     mathInput: 'pen',
+    hand: 'right', // Schreibhand: die Knöpfe neben dem Zahlenfeld liegen auf der anderen Seite
     voice: true,
     sound: true,
     adventOn: true, // Adventkalender im Dezember zeigen

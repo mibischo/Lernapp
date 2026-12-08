@@ -216,6 +216,7 @@ svg.gt { display: inline-block; vertical-align: middle; width: auto; }
 .dots b { width: 18px; }
 .calc-in.ok .num-box, .calc-in.ok .num-read { outline: 6px solid var(--go); }
 .num-pen { display: flex; gap: 18px; align-items: stretch; }
+.num-pen.rh { flex-direction: row-reverse; } /* Rechtshänder: Knöpfe links, damit die Schreibhand nicht darauf liegt */
 .num-box { width: min(420px, 52vw); height: min(250px, 34vh); background: #fff; border-radius: 22px; box-shadow: var(--shadow); position: relative; overflow: hidden;
   background-image: linear-gradient(#e3e9f7 2px, transparent 2px), linear-gradient(90deg, #e3e9f7 2px, transparent 2px); background-size: 42px 42px; }
 .num-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
@@ -284,7 +285,7 @@ svg.gt { display: inline-block; vertical-align: middle; width: auto; }
   .sil { font-size: 46px; min-height: 88px; }
   .lesen-word { font-size: 68px; }
   .pic { width: 28vw; height: 28vw; font-size: 15vw; }
-  .num-pen { flex-direction: column; align-items: center; }
+  .num-pen, .num-pen.rh { flex-direction: column; align-items: center; }
   .num-box { width: 82vw; }
   .num-side { flex-direction: row; align-items: center; }
   .keys { grid-template-columns: repeat(4, 1fr); }

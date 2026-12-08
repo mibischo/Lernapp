@@ -4,7 +4,7 @@
 //  3. readNumber  – geschriebene Zahl (ein- oder zweistellig) lesen
 // Striche sind immer Arrays von [x, y] in Lineatur-Einheiten (100 = eine Zeile).
 
-import { glyph, flatten, VARIANTS } from './glyphs.js';
+import { glyph, flatten, VARIANTS, DIGIT_FORMS } from './glyphs.js';
 
 const N = 32;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -126,20 +126,21 @@ function resample(strokes, n) {
 }
 
 /** Punktwolke: n Punkte, auf Einheitsgröße skaliert, Schwerpunkt im Ursprung. */
-export function cloud(strokes) {
+export function cloud(strokes, n = N) {
   const clean = strokes.filter((s) => s.length).map((s) => (s.length === 1 ? [s[0], s[0]] : s));
   if (!clean.length) return null;
-  const pts = resample(fatten(clean), N);
+  const pts = resample(fatten(clean), n);
   const b = bbox([pts]);
   const size = Math.max(b.w, b.h, 1e-6);
   let cx = 0, cy = 0;
   for (const p of pts) { cx += p[0]; cy += p[1]; }
-  cx /= N;
-  cy /= N;
+  cx /= n;
+  cy /= n;
   return pts.map((p) => [(p[0] - cx) / size, (p[1] - cy) / size]);
 }
 
 function cloudDist(a, b, start) {
+  const N = a.length;
   const used = new Array(N).fill(false);
   let sum = 0;
   let i = start;
@@ -159,6 +160,7 @@ function cloudDist(a, b, start) {
 
 /** Abstand zweier Punktwolken, grob "mittlerer Punktabstand" (0 = identisch). */
 export function match(a, b) {
+  const N = a.length;
   const step = Math.floor(Math.sqrt(N));
   let min = Infinity;
   for (let i = 0; i < N; i += step) {
@@ -173,7 +175,7 @@ function templates(ch) {
   const list = [];
   const g = glyph(ch);
   if (g.strokes.length) list.push(cloud(g.strokes.map((s) => s.pts)));
-  for (const v of VARIANTS[ch] || []) list.push(cloud(v.map((d) => flatten(d).flat())));
+  for (const v of [...(VARIANTS[ch] || []), ...Object.values(DIGIT_FORMS[ch] || {})]) list.push(cloud(v.map((d) => flatten(d).flat())));
   tplCache.set(ch, list);
   return list;
 }
@@ -295,30 +297,129 @@ export function checkWord(strokes, word, candidates, strict = 1) {
 // ---------------------------------------------------------------- Zahlen
 
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const ND = 48; // Ziffern feiner abtasten als Buchstaben
+const NUM_LIMIT = 0.36;
 
-/** Liest eine handgeschriebene Zahl (bis zwei Ziffern). null = nicht lesbar. */
-export function readNumber(strokes) {
-  const ss = strokes.filter((s) => s.length);
-  if (!ss.length) return null;
-  const all = bbox(ss);
-  const H = Math.max(all.h, 1);
-  const boxes = ss.map((s) => ({ s, b: bbox([s]) })).sort((a, b) => a.b.x0 - b.b.x0);
-  const groups = [];
-  for (const it of boxes) {
-    const g = groups[groups.length - 1];
-    if (g && it.b.x0 < g.x1 - H * 0.04) {
-      g.strokes.push(it.s);
-      g.x1 = Math.max(g.x1, it.b.x1);
-    } else {
-      groups.push({ strokes: [it.s], x1: it.b.x1 });
-    }
+let digitTpl = null;
+function digitTemplates() {
+  if (!digitTpl) {
+    digitTpl = DIGITS.map((ch) => ({
+      ch,
+      list: Object.values(DIGIT_FORMS[ch]).map((v) => cloud(v.map((d) => flatten(d).flat()), ND)),
+    }));
   }
-  if (groups.length > 2) return null;
-  let out = '';
-  for (const g of groups) {
-    const res = classify(g.strokes, DIGITS);
-    if (!res.length || res[0].d > 0.36) return null;
-    out += res[0].ch;
-  }
-  return out;
+  return digitTpl;
 }
+
+/**
+ * 1 oder 7? Die Fahne der 1 steigt schräg an, das Dach der 7 liegt oben.
+ * Gemessen wird, wie tief der Anfang des Strichs unter der Ecke rechts oben hängt (0 = gleich hoch).
+ */
+function flagRise(strokes) {
+  const b = bbox(strokes);
+  const s = strokes.reduce((a, c) => (strokeLen(c) > strokeLen(a) ? c : a));
+  let corner = 0;
+  s.forEach((p, i) => { if (p[0] - p[1] > s[corner][0] - s[corner][1]) corner = i; });
+  const before = s.slice(0, corner);
+  if (before.length < 2 || b.w < b.h * 0.22) return 1; // nur ein Strich: eine 1
+  const top = s[corner][1];
+  const xm = (Math.min(...before.map((p) => p[0])) + s[corner][0]) / 2;
+  const left = before.filter((p) => p[0] <= xm);
+  return left.reduce((a, p) => a + (p[1] - top), 0) / left.length / Math.max(b.h, 1);
+}
+
+/**
+ * Wie breit und wie lückenlos ist die Tinte in einem waagrechten Streifen (from..to, 0 = oben, 1 = unten)?
+ * -> {wide: Breite im Verhältnis zur Höhe, full: Anteil ohne Lücken}
+ */
+function band(strokes, from, to) {
+  const b = bbox(strokes);
+  const h = Math.max(b.h, 1);
+  const pts = strokes.flatMap((s) => sample(s, h / 60)).filter((p) => p[1] >= b.y0 + h * from && p[1] <= b.y0 + h * to);
+  if (pts.length < 2) return { wide: 0, full: 1 };
+  const x0 = Math.min(...pts.map((p) => p[0])), x1 = Math.max(...pts.map((p) => p[0]));
+  if (x1 - x0 < h * 0.06) return { wide: (x1 - x0) / h, full: 1 };
+  const bins = new Array(8).fill(false);
+  for (const p of pts) bins[Math.min(7, Math.floor(((p[0] - x0) / (x1 - x0)) * 8))] = true;
+  return { wide: (x1 - x0) / h, full: bins.filter(Boolean).length / 8 };
+}
+
+/** Welche Ziffer ist das? -> [{ch, d}], beste zuerst. Kennt viele Kinder-Schreibweisen. */
+export function classifyDigit(strokes) {
+  const c = cloud(strokes, ND);
+  if (!c) return [];
+  const res = digitTemplates()
+    .map(({ ch, list }) => ({ ch, d: Math.min(...list.map((t) => match(c, t))) }))
+    .sort((a, b) => a.d - b.d);
+  // Manche Paare sehen als Punktwolke fast gleich aus; dort entscheidet ein eigenes Merkmal.
+  const best = res[0];
+  const other = (x, y, ratio) => {
+    if (best.ch !== x && best.ch !== y) return false;
+    return res.find((r) => r.ch === (best.ch === x ? y : x)).d <= best.d * ratio + 0.02;
+  };
+  let want = null;
+  // ein einzelner, schmaler Strich ist immer eine 1
+  const whole = bbox(strokes);
+  if (strokes.length === 1 && whole.w < whole.h * 0.2) want = '1';
+  // 2 oder 7 (oder 1): die 2 steht auf einem breiten Fuß, die anderen auf einem Strichende
+  if (!want && (other('2', '7', 1.6) || other('2', '1', 1.6))) {
+    const foot = band(strokes, 0.8, 1).wide >= FOOT;
+    const dOf = (ch) => res.find((r) => r.ch === ch).d;
+    if (foot) want = '2';
+    else if (best.ch === '2') want = dOf('7') <= dOf('1') ? '7' : '1';
+  }
+  // 1 oder 7: die Fahne der 1 steigt schräg an, das Dach der 7 liegt oben
+  if (!want && other('1', '7', 1.6)) want = flagRise(strokes) > RISE ? '1' : '7';
+  // 4 oder 9: die offene 4 hat oben eine Lücke, die 9 einen breiten geschlossenen Bogen
+  if (other('4', '9', 1.45)) {
+    const t = band(strokes, 0, 0.22);
+    if (t.full <= 0.5) want = '4';
+    else if (t.full >= 0.85 && t.wide >= TOP_WIDE) want = '9';
+  }
+  if (want && want !== best.ch) {
+    const i = res.findIndex((r) => r.ch === want);
+    const w = res.splice(i, 1)[0];
+    const d = w.d;
+    w.d = best.d;
+    best.d = d;
+    res.unshift(w);
+    res.sort((p, q) => p.d - q.d || (p === w ? -1 : 1));
+  }
+  return res;
+}
+const RISE = 0.1;
+const TOP_WIDE = 0.28;
+const FOOT = 0.18;
+
+/**
+ * Liest eine handgeschriebene Zahl (bis zwei Ziffern). null = nicht lesbar.
+ * Probiert "alles ist eine Ziffer" und jede Teilung in linke und rechte Ziffer und nimmt, was am besten passt.
+ * So bleibt eine 4 mit abgesetztem Strich eine 4 und wird nicht zu "61" oder "11".
+ */
+export function readNumber(strokes) {
+  const ss = strokes.filter((s) => s.length).map((s) => ({ s, b: bbox([s]) })).sort((a, b) => a.b.x0 - b.b.x0);
+  if (!ss.length) return null;
+  const all = bbox(ss.map((o) => o.s));
+  const H = Math.max(all.h, 1);
+  let two = null;
+  for (let k = 1; k < ss.length; k++) {
+    const L = ss.slice(0, k).map((o) => o.s);
+    const R = ss.slice(k).map((o) => o.s);
+    const bl = bbox(L), br = bbox(R);
+    const gap = (br.x0 - bl.x1) / H; // negativ = die beiden Teile überlappen
+    // Zwei Ziffern sind beide annähernd gleich hoch (das Eck einer 4 oder das Dach einer 5 nicht)
+    if (gap < -0.12 || bl.h < H * SPLIT_H || br.h < H * SPLIT_H) continue;
+    const l = classifyDigit(L)[0], r = classifyDigit(R)[0];
+    if (!l || !r) continue;
+    const d = Math.max(l.d, r.d) + Math.min(0.1, Math.max(0, 0.05 - gap * 0.4));
+    if (!two || d < two.d) two = { txt: l.ch + r.ch, d, gap };
+  }
+  const o = classifyDigit(ss.map((s) => s.s))[0];
+  let one = o ? { txt: o.ch, d: o.d } : null;
+  // Steht zwischen zwei hohen Teilen eine Lücke oder ist das Ganze breiter als hoch, ist es eher eine zweistellige Zahl
+  if (one && two) one.d += (two.gap > 0.02 ? ONE_PEN : 0) + Math.max(0, all.w / H - 0.85) * 0.25;
+  const best = !two || (one && one.d <= two.d) ? one : two;
+  return best && best.d <= NUM_LIMIT ? best.txt : null;
+}
+const SPLIT_H = 0.62;
+const ONE_PEN = 0.06;

@@ -906,6 +906,7 @@ views.parents = () => {
       <label>Zahlenraum bis <select id="p-max">${[5, 6, 8, 10, 20].map((n) => opt(n, s.mathMax, n)).join('')}</select></label>
       <label class="chk"><input id="p-minus" type="checkbox" ${s.minus ? 'checked' : ''}> Minus-Rechnungen üben (im Übungsbuch ab Seite 31)</label>
       <label>Antworten eingeben mit <select id="p-in">${opt('pen', s.mathInput, 'Stift (Handschrift)')}${opt('keys', s.mathInput, 'Tasten')}</select></label>
+      <label>Schreibhand <select id="p-hand">${opt('right', s.hand || 'right', 'rechts (Knöpfe links)')}${opt('left', s.hand || 'right', 'links (Knöpfe rechts)')}</select></label>
     </section>
 
     <section><h2>Stift & Ton</h2>
@@ -976,6 +977,7 @@ views.parents = () => {
   set('#p-advn', 'change', (t) => { s.adventRounds = Number(t.value); });
   set('#p-max', 'change', (t) => { s.mathMax = Number(t.value); });
   set('#p-in', 'change', (t) => { s.mathInput = t.value; });
+  set('#p-hand', 'change', (t) => { s.hand = t.value; });
   set('#p-minus', 'change', (t) => { s.minus = t.checked; });
   if ($('#p-next')) $('#p-next').onclick = () => { s.letters = [...s.letters, nextId]; save(); views.parents(); };
   set('#p-strict', 'change', (t) => { s.strict = Number(t.value); });

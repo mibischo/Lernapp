@@ -359,7 +359,7 @@ export function createNumberInput(host, { onSubmit }) {
     const pen = state.settings.mathInput === 'pen';
     value = '';
     el.innerHTML = pen
-      ? `<div class="num-pen">
+      ? `<div class="num-pen${state.settings.hand === 'left' ? '' : ' rh'}">
            <div class="num-box"><canvas></canvas></div>
            <div class="num-side">
              <div class="num-read"><small>Ich lese:</small><div class="num-val">?</div></div>
@@ -401,7 +401,7 @@ export function createNumberInput(host, { onSubmit }) {
             value = readNumber(ink.strokes.map((s) => s.pts)) || '';
             show();
             if (!value) val.textContent = '?';
-          }, 350);
+          }, 600); // nicht schon mitten in einer zweistrichigen Ziffer (4, 5, 7) lesen
         },
       });
       el.querySelector('.erase').onclick = () => { sfx.tap(); ink.clear(); value = ''; show(); };
