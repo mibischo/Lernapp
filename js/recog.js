@@ -311,6 +311,38 @@ function digitTemplates() {
   return digitTpl;
 }
 
+// Eigene Schriftproben des Kindes (im Eltern-Bereich eingelernt oder aus richtigen Antworten gemerkt).
+let userTpl = {};
+let userSig = '';
+/** map: {Ziffer: [Schriftprobe, ...]}, jede Probe ist eine Liste von Strichen. */
+export function setUserDigits(map) {
+  const sig = JSON.stringify(map || {});
+  if (sig === userSig) return;
+  userSig = sig;
+  userTpl = {};
+  for (const [ch, list] of Object.entries(map || {})) userTpl[ch] = list.map((st) => cloud(st, ND)).filter(Boolean);
+}
+
+/** Tupfer vom Handballen oder vom Absetzen des Stifts weglassen (Ziffern haben keine Punkte). */
+export function cleanInk(strokes) {
+  const ss = strokes.filter((s) => s.length);
+  if (ss.length < 2) return ss;
+  const all = bbox(ss);
+  const size = Math.max(all.w, all.h, 1);
+  const keep = ss.filter((s) => { const b = bbox([s]); return Math.max(b.w, b.h) >= size * 0.1; });
+  return keep.length ? keep : ss;
+}
+
+/** Schriftprobe klein und einheitlich ablegen (größte Ausdehnung = 100, wenige Punkte). */
+export function packInk(strokes) {
+  const ss = cleanInk(strokes).filter((s) => s.length > 1);
+  if (!ss.length) return null;
+  const b = bbox(ss);
+  const size = Math.max(b.w, b.h, 1);
+  return ss.map((s) => sample(s, size / 24).map((p) => [Math.round(((p[0] - b.x0) / size) * 100), Math.round(((p[1] - b.y0) / size) * 100)]))
+    .filter((s) => s.length > 1);
+}
+
 /**
  * 1 oder 7? Die Fahne der 1 steigt schräg an, das Dach der 7 liegt oben.
  * Gemessen wird, wie tief der Anfang des Strichs unter der Ecke rechts oben hängt (0 = gleich hoch).
@@ -349,8 +381,14 @@ export function classifyDigit(strokes) {
   const c = cloud(strokes, ND);
   if (!c) return [];
   const res = digitTemplates()
-    .map(({ ch, list }) => ({ ch, d: Math.min(...list.map((t) => match(c, t))) }))
+    .map(({ ch, list }) => {
+      const d = Math.min(...list.map((t) => match(c, t)));
+      const own = Math.min(Infinity, ...(userTpl[ch] || []).map((t) => match(c, t)));
+      return { ch, d: Math.min(d, own), own: own < d };
+    })
     .sort((a, b) => a.d - b.d);
+  // Passt eine eigene Schriftprobe des Kindes am besten, gilt sie ohne weitere Regeln.
+  if (res[0].own) return res;
   // Manche Paare sehen als Punktwolke fast gleich aus; dort entscheidet ein eigenes Merkmal.
   const best = res[0];
   const other = (x, y, ratio) => {
@@ -371,7 +409,7 @@ export function classifyDigit(strokes) {
   // 1 oder 7: die Fahne der 1 steigt schräg an, das Dach der 7 liegt oben
   if (!want && other('1', '7', 1.6)) want = flagRise(strokes) > RISE ? '1' : '7';
   // 4 oder 9: die offene 4 hat oben eine Lücke, die 9 einen breiten geschlossenen Bogen
-  if (other('4', '9', 1.45)) {
+  if (!want && other('4', '9', 1.45)) {
     const t = band(strokes, 0, 0.22);
     if (t.full <= 0.5) want = '4';
     else if (t.full >= 0.85 && t.wide >= TOP_WIDE) want = '9';
@@ -397,7 +435,7 @@ const FOOT = 0.18;
  * So bleibt eine 4 mit abgesetztem Strich eine 4 und wird nicht zu "61" oder "11".
  */
 export function readNumber(strokes) {
-  const ss = strokes.filter((s) => s.length).map((s) => ({ s, b: bbox([s]) })).sort((a, b) => a.b.x0 - b.b.x0);
+  const ss = cleanInk(strokes).map((s) => ({ s, b: bbox([s]) })).sort((a, b) => a.b.x0 - b.b.x0);
   if (!ss.length) return null;
   const all = bbox(ss.map((o) => o.s));
   const H = Math.max(all.h, 1);

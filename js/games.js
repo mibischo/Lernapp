@@ -457,6 +457,7 @@ const answerStep = ({ prompt, speak, answer, help }) => async (ctx) => {
     const input = createNumberInput(host, {
       onSubmit: (v) => {
         if (Number(v) === answer) {
+          input.learn(v);
           sfx.ok();
           host.classList.add('ok');
           res();

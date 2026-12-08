@@ -3,7 +3,7 @@
 //  createNumberInput – Zahl mit dem Stift schreiben (oder Tasten)
 import { glyph, layout, textSVG } from './glyphs.js';
 import { InkPad } from './ink.js';
-import { traceScore, checkChar, checkWord, sample, strokeLen, readNumber } from './recog.js';
+import { traceScore, checkChar, checkWord, sample, strokeLen, readNumber, setUserDigits, packInk } from './recog.js';
 import { state, save } from './store.js';
 import { sfx, say } from './audio.js';
 
@@ -347,6 +347,14 @@ export function createWritePad(host, { text, mode = 'trace', color = '#e63946', 
 // ---------------------------------------------------------------- Zahl eingeben
 
 /** Antwortfeld für Mathe: mit dem Stift schreiben oder Tasten. onSubmit(wert als String). */
+/** Alle Schriftproben des Kindes je Ziffer (eingelernte und gemerkte). */
+export function digitSamples() {
+  const ink = state.digitInk || {};
+  const out = {};
+  for (const src of [ink.own || {}, ink.auto || {}]) for (const [d, list] of Object.entries(src)) out[d] = [...(out[d] || []), ...list];
+  return out;
+}
+
 export function createNumberInput(host, { onSubmit }) {
   const el = document.createElement('div');
   el.className = 'num';
@@ -398,6 +406,7 @@ export function createNumberInput(host, { onSubmit }) {
         onStroke: () => {
           clearTimeout(timer);
           timer = setTimeout(() => {
+            setUserDigits(digitSamples());
             value = readNumber(ink.strokes.map((s) => s.pts)) || '';
             show();
             if (!value) val.textContent = '?';
@@ -424,6 +433,15 @@ export function createNumberInput(host, { onSubmit }) {
     reset() {
       clearTimeout(timer);
       render();
+    },
+    /** Die Antwort war richtig: die Schrift dieser Ziffer merken (die letzten 4 je Ziffer). */
+    learn(v) {
+      if (!ink || String(v).length !== 1 || !ink.strokes.length) return;
+      const p = packInk(ink.strokes.map((s) => s.pts));
+      if (!p) return;
+      const all = state.digitInk = { own: {}, auto: {}, ...(state.digitInk || {}) };
+      all.auto[v] = [...(all.auto[v] || []), p].slice(-4);
+      save();
     },
   };
 }

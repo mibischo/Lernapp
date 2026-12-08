@@ -37,6 +37,7 @@ const defaults = () => ({
   stickers: [],
   placed: {}, // eingeklebte Sticker: {Nummer: {p: Seite, x, y}}
   advent: null, // Adventkalender: {y: Jahr, open: {Tür: Datum}, tree: {Tür: {x, y}}}
+  digitInk: { own: {}, auto: {} }, // Schriftproben der Ziffern: eingelernt (own) und aus richtigen Antworten gemerkt (auto)
   cards: [], // gesammelte Sammelkarten (Nummern)
   cardPts: 0, // Sterne auf dem Weg zur nächsten Karte
   unlocks: [], // selbst freigeschaltete Buchstaben: [{id, d: Datum}]

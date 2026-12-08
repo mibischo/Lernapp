@@ -549,3 +549,9 @@ body.in-game #upd { display: none; }
 .tc.flip { --w: min(190px, 24vh); animation: cardflip 1s .5s cubic-bezier(.2, 1.2, .4, 1) both; }
 @keyframes cardflip { from { transform: perspective(600px) rotateY(180deg) scale(.5); opacity: 0; } to { transform: perspective(600px) rotateY(0) scale(1); opacity: 1; } }
 .filebtn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+
+/* ---------- Ziffern einlernen ---------- */
+.inklearn { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.il-step { font-weight: 800; color: #8390b3; }
+.il-ask { font-size: 34px; font-weight: 800; display: flex; align-items: center; gap: 14px; }
+.il-d { color: var(--pri); font-size: 60px; display: inline-grid; }

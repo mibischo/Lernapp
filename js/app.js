@@ -3,6 +3,8 @@ import {
   state, save, day, item, finishRound, streak, week, plain, dateStr, resetProgress, EGG_COST, GOAL_BONUS,
   profiles, activeId, switchProfile, createProfile, deleteProfile, AVATARS,
 } from './store.js';
+import { InkPad } from './ink.js';
+import { packInk } from './recog.js';
 import { CARD_COST, RARITY, initCards, onCards, allCards, ownedCards, takeCard, cardHTML, packInfo, importCardPack, removeCardPack } from './cards.js';
 import { initSync, syncNow, syncStatus, onSync, connect, disconnect, forgetProfile } from './sync.js';
 import { say, hush, sfx, canSpeak, germanVoices, refreshVoice } from './audio.js';
@@ -45,7 +47,7 @@ function go(view, arg, push = true) {
 }
 window.addEventListener('popstate', () => {
   const v = location.hash.slice(1);
-  go(['letters', 'digits', 'lists', 'album', 'cards', 'parents', 'who', 'advent', 'tree'].includes(v) && activeId() ? v : 'home', null, false);
+  go(['letters', 'digits', 'lists', 'album', 'cards', 'inklearn', 'parents', 'who', 'advent', 'tree'].includes(v) && activeId() ? v : 'home', null, false);
 });
 
 function confetti(chars = ['⭐', '🎉', '✨', '🎈']) {
@@ -563,6 +565,46 @@ views.lists = () => {
   });
 };
 
+// Ziffern einlernen: jede Ziffer dreimal schreiben; die Erkennung vergleicht dann zuerst mit diesen Proben.
+views.inklearn = () => {
+  const order = [...'1234567890', ...'1234567890', ...'1234567890'];
+  const got = {};
+  let i = 0;
+  app.innerHTML = page('Ziffern einlernen', `
+  <div class="inklearn">
+    <p class="il-step"></p>
+    <div class="il-ask">Schreib die <span class="il-d"></span></div>
+    <div class="num-pen${state.settings.hand === 'left' ? '' : ' rh'}">
+      <div class="num-box"><canvas></canvas></div>
+      <div class="num-side"><div class="num-btns">
+        <button class="btn ghost" id="il-erase" aria-label="Radieren">🧽</button>
+        <button class="btn go" id="il-ok">✔</button>
+      </div></div>
+    </div>
+    <p class="hint">Schreib so, wie du immer schreibst. Die Eltern können hier auch abbrechen: Dann bleibt alles wie vorher.</p>
+  </div>`);
+  app.querySelector('#back').onclick = () => go('parents');
+  const ink = new InkPad(app.querySelector('.inklearn canvas'), { color: '#2b3a67', width: 7 });
+  const show = () => {
+    app.querySelector('.il-step').textContent = `${i + 1} von ${order.length}`;
+    app.querySelector('.il-d').innerHTML = textSVG(order[i], { em: 1.1 });
+    ink.clear();
+  };
+  app.querySelector('#il-erase').onclick = () => { sfx.tap(); ink.clear(); };
+  app.querySelector('#il-ok').onclick = () => {
+    const p = packInk(ink.strokes.map((s) => s.pts));
+    if (!p) { sfx.no(); return; }
+    sfx.ok();
+    (got[order[i]] = got[order[i]] || []).push(p);
+    i++;
+    if (i < order.length) return show();
+    state.digitInk = { auto: {}, ...(state.digitInk || {}), own: got };
+    save();
+    go('parents');
+  };
+  show();
+};
+
 // Sammelkarten: alle Karten als Raster; gesammelte zeigen ihr Bild, die anderen die Rückseite.
 views.cards = () => {
   const all = allCards();
@@ -986,6 +1028,13 @@ views.parents = () => {
       <label class="chk"><input id="p-own" type="checkbox" ${s.ownVoice !== false ? 'checked' : ''}> Eigene Aufnahmen verwenden</label>
     </section>
 
+    <section><h2>Ziffern-Erkennung</h2>
+      <p class="hint">Wenn die App geschriebene Ziffern falsch liest: Hier schreibt dein Kind jede Ziffer dreimal vor (ca. 2 Minuten). Danach vergleicht die App zuerst mit seiner eigenen Schrift. Zusätzlich merkt sie sich laufend die Schrift aus richtig gelösten Aufgaben.</p>
+      <p>${(() => { const k = state.digitInk || {}; const n = (o) => Object.values(o || {}).reduce((a, l) => a + l.length, 0); return `Eingelernt: ${n(k.own)} Proben · aus Aufgaben gemerkt: ${n(k.auto)}`; })()}</p>
+      <button class="btn ghost" id="p-inklearn">✍️ Ziffern einlernen</button>
+      <button class="btn ghost danger" id="p-inkrm">Schriftproben löschen</button>
+    </section>
+
     <section><h2>Sammelkarten</h2>
       <p class="hint">15 gezeichnete Trick-Karten gehören zur App. Zusätzlich kannst du ein Karten-Paket mit eigenen Fotos laden (Datei .dinokarten, am PC mit tools/cards-build.py erzeugt). Das Paket bleibt nur auf diesem Gerät und wird nicht mitgesichert; welche Karten schon gesammelt sind, steht im Profil.</p>
       <p id="p-cardinfo">${packInfo() ? `Geladen: „${esc(packInfo().name)}“ mit ${packInfo().count} Karten.` : 'Kein Foto-Paket geladen.'} Gesammelt: ${ownedCards().length} von ${allCards().length}.</p>
@@ -1021,6 +1070,8 @@ views.parents = () => {
     };
   });
   $('#p-newkid').onclick = () => go('setup', true, false);
+  $('#p-inklearn').onclick = () => go('inklearn');
+  $('#p-inkrm').onclick = () => { if (confirm('Alle Schriftproben der Ziffern löschen?')) { state.digitInk = { own: {}, auto: {} }; save(); views.parents(); } };
   $('#p-cardfile').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
