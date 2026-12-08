@@ -483,33 +483,65 @@ body.in-game #upd { display: none; }
 .cardgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; --w: 150px; }
 .cardgrid .tc { width: 100%; }
 
-.tc { --w: 150px; width: var(--w); container-type: inline-size; user-select: none; cursor: pointer; }
-.tc-in { height: 178cqw; border-radius: 8cqw; padding: 4.5cqw; display: flex; flex-direction: column;
-  background: linear-gradient(160deg, #5c7cfa, #364fc7); box-shadow: 0 6px 0 rgba(43, 58, 103, .18); color: #fff; position: relative; overflow: hidden; text-align: left; }
-.tc.r2 .tc-in { background: linear-gradient(160deg, #20c997, #087f5b); }
-.tc.r3 .tc-in { background: linear-gradient(160deg, #cc5de8, #6741d9); }
-.tc.r4 .tc-in { background: linear-gradient(135deg, #ffd43b, #ff922b 45%, #f03e3e); }
-.tc-top { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 8cqw; line-height: 1; padding: 0 2cqw 3cqw; }
-.tc-rar { color: #fff3bf; letter-spacing: .05em; text-shadow: 0 1px 0 rgba(0, 0, 0, .25); }
-.tc-img { position: relative; border-radius: 6cqw; overflow: hidden; aspect-ratio: 5 / 6; background: #dbe4ff; box-shadow: inset 0 0 0 1cqw rgba(255, 255, 255, .55); flex: none; }
-.tc-img svg, .tc-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.tc-shine { position: absolute; inset: 0; pointer-events: none; display: none;
-  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .55) 46%, rgba(255, 255, 255, .15) 52%, transparent 64%); background-size: 260% 100%; animation: shine 3.2s linear infinite; }
-.tc.r3 .tc-shine, .tc.r4 .tc-shine { display: block; }
-@keyframes shine { from { background-position: 130% 0; } to { background-position: -130% 0; } }
-.tc-name { font-weight: 800; font-size: 9.6cqw; line-height: 1.1; margin-top: 3.5cqw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 0 rgba(0, 0, 0, .25); }
-.tc-sub { font-size: 6.4cqw; font-weight: 700; opacity: .9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tc-vals { margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3cqw; background: rgba(255, 255, 255, .18); border-radius: 4cqw; padding: 2.5cqw 3cqw; }
-.tc-vals span { display: flex; flex-direction: column; min-width: 0; }
-.tc-vals small { font-size: 5cqw; font-weight: 700; opacity: .9; }
-.tc-vals b { font-size: 9cqw; line-height: 1; }
-.tc-vals em { display: block; height: 2cqw; border-radius: 9px; background: rgba(0, 0, 0, .22); margin-top: 1.5cqw; overflow: hidden; }
-.tc-vals em i { display: block; height: 100%; background: #fff3bf; border-radius: 9px; }
-.tc.back .tc-in { background: repeating-linear-gradient(45deg, #dee5f7 0 12px, #e9eefb 12px 24px); box-shadow: inset 0 0 0 4px #cfd8ee; align-items: center; justify-content: center; color: #a9b5d6; }
-.tc-q { font-size: 52cqw; font-weight: 800; line-height: 1; }
-.tc-bno { position: absolute; left: 8cqw; top: 6cqw; font-size: 9cqw; font-weight: 800; }
+.tc { --w: 150px; width: var(--w); container-type: inline-size; user-select: none; cursor: pointer; --c1: #4dabf7; --c2: #1c7ed6; --ink: #0d1330; }
+.tc.r2 { --c1: #63e6be; --c2: #0ca678; }
+.tc.r3 { --c1: #e599f7; --c2: #7048e8; }
+.tc.r4 { --c1: #ffe066; --c2: #f76707; }
+/* Rahmen aus Folie: bei seltenen Karten schillert er */
+.tc-in { height: 150cqw; border-radius: 7cqw; padding: 2.6cqw; position: relative; overflow: hidden; text-align: left; color: #fff;
+  background: linear-gradient(140deg, var(--c1), var(--c2) 55%, var(--c1)); box-shadow: 0 6px 0 rgba(13, 19, 48, .28); }
+.tc.r3 .tc-in { background: linear-gradient(120deg, #ff6bcb, #845ef7, #22b8cf, #845ef7, #ff6bcb); background-size: 300% 300%; }
+.tc.r4 .tc-in { background: linear-gradient(120deg, #fff3bf, #fcc419, #ff6b6b, #fcc419, #fff3bf, #fab005); background-size: 300% 300%; }
+.tc-body { position: absolute; inset: 2.6cqw; border-radius: 5cqw; overflow: hidden; background: var(--ink); }
+/* Bild mit schräger Kante, dahinter Strahlen in der Kartenfarbe */
+.tc-art { position: absolute; left: 0; right: 0; top: 0; height: 68%; clip-path: polygon(0 0, 100% 0, 100% 86%, 0 100%); background: #dbe4ff; }
+.tc-art svg, .tc-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.tc-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(13, 19, 48, .55) 0, transparent 22%, transparent 62%, rgba(13, 19, 48, .7) 100%); }
+.tc-edge { position: absolute; left: -5%; right: -5%; top: 55%; height: 16%; transform: skewY(-6.6deg); pointer-events: none;
+  background: linear-gradient(90deg, var(--c1), var(--c2)); clip-path: polygon(0 72%, 100% 60%, 100% 78%, 0 96%); }
+/* Regenbogen-Folie und Glitzer */
+.tc-holo, .tc-glit { position: absolute; inset: 0; pointer-events: none; display: none; border-radius: inherit; }
+.tc-holo { mix-blend-mode: screen; opacity: .6; background: linear-gradient(115deg, transparent 18%, rgba(255, 60, 172, .5) 32%, rgba(255, 224, 102, .5) 44%, rgba(56, 217, 169, .5) 56%, rgba(77, 171, 247, .55) 68%, transparent 82%);
+  background-size: 280% 100%; background-position: var(--hx, 30%) 0; }
+.tc-glit { mix-blend-mode: screen; opacity: .95;
+  background-image: radial-gradient(circle, #fff 0 .7cqw, transparent 1.1cqw), radial-gradient(circle, #fff 0 .45cqw, transparent .8cqw), radial-gradient(circle, #fff3bf 0 .9cqw, transparent 1.4cqw), radial-gradient(circle, #fff 0 .35cqw, transparent .7cqw);
+  background-size: 23cqw 31cqw, 17cqw 13cqw, 41cqw 37cqw, 11cqw 19cqw; background-position: 3cqw 5cqw, 9cqw 2cqw, 21cqw 17cqw, 6cqw 11cqw; }
+.tc.r2 .tc-holo { display: block; opacity: .28; }
+.tc.r3 .tc-holo, .tc.r4 .tc-holo, .tc.r3 .tc-glit, .tc.r4 .tc-glit { display: block; }
+.tc.r3 .tc-glit { opacity: .6; }
+/* nur die große Karte bewegt sich (im Raster bleibt alles ruhig, das schont das Tablet) */
+.tc.big.r3 .tc-in, .tc.big.r4 .tc-in, .tc.flip.r3 .tc-in, .tc.flip.r4 .tc-in { animation: foil 5s linear infinite; }
+.tc.big.r3 .tc-holo, .tc.big.r4 .tc-holo, .tc.flip.r3 .tc-holo, .tc.flip.r4 .tc-holo { opacity: 1; }
+.tc.big .tc-holo, .tc.flip .tc-holo { animation: holo 3.6s ease-in-out infinite alternate; }
+.tc.big .tc-glit, .tc.flip .tc-glit { animation: twinkle 1.3s steps(2, jump-none) infinite alternate; }
+@keyframes foil { from { background-position: 0% 50%; } to { background-position: 300% 50%; } }
+@keyframes holo { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@keyframes twinkle { from { background-position: 3cqw 5cqw, 9cqw 2cqw, 21cqw 17cqw, 6cqw 11cqw; opacity: .95; } to { background-position: 14cqw 19cqw, 2cqw 8cqw, 5cqw 30cqw, 9cqw 3cqw; opacity: .7; } }
+/* Abzeichen mit der Gesamtwertung */
+.tc-badge { position: absolute; left: 3.5cqw; top: 3.5cqw; width: 25cqw; height: 29cqw; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--ink);
+  background: linear-gradient(160deg, #fff, var(--c1) 45%, var(--c2)); clip-path: polygon(50% 0, 100% 14%, 100% 68%, 50% 100%, 0 68%, 0 14%); filter: drop-shadow(0 1cqw 0 rgba(0, 0, 0, .35)); }
+.tc-badge b { font-size: 13cqw; line-height: .95; font-weight: 900; font-style: italic; letter-spacing: -.04em; }
+.tc-badge small { font-size: 4.4cqw; font-weight: 900; letter-spacing: .06em; margin-bottom: 3cqw; }
+.tc-no { position: absolute; right: 4.5cqw; top: 4cqw; font-size: 6.5cqw; font-weight: 900; font-style: italic; text-shadow: 0 .5cqw 0 rgba(0, 0, 0, .5); }
+.tc-stars { position: absolute; right: 4.5cqw; top: 12cqw; font-size: 6cqw; color: #ffe066; letter-spacing: .04em; text-shadow: 0 .5cqw 0 rgba(0, 0, 0, .5); }
+/* Name und Werte */
+.tc-foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 5cqw 4.5cqw; }
+.tc-name { font-weight: 900; font-style: italic; text-transform: uppercase; line-height: 1; letter-spacing: -.01em; white-space: nowrap; font-size: 11cqw;
+  background: linear-gradient(180deg, #fff 30%, var(--c1)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 .6cqw 0 rgba(0, 0, 0, .6)); padding-right: 1cqw; }
+.tc-name.m { font-size: 9cqw; } .tc-name.l { font-size: 7.4cqw; } .tc-name.xl { font-size: 6.2cqw; }
+.tc-sub { font-size: 5.4cqw; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--c1); margin-top: 1cqw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-vals { margin-top: 3cqw; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.4cqw; }
+.tc-vals span { display: flex; flex-direction: column; align-items: center; padding: 2cqw 0 1.6cqw; border-radius: 2.6cqw; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 .5cqw rgba(255, 255, 255, .16); transform: skewX(-8deg); }
+.tc-vals b { font-size: 10cqw; line-height: 1; font-weight: 900; font-style: italic; }
+.tc-vals small { font-size: 4.2cqw; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--c1); }
+/* Rückseite */
+.tc.back .tc-in { background: linear-gradient(140deg, #5c6b99, #2b3560); box-shadow: 0 6px 0 rgba(13, 19, 48, .18); opacity: .55; }
+.tc.back .tc-body { display: flex; align-items: center; justify-content: center; color: #8ea0d6;
+  background: repeating-linear-gradient(45deg, #1b2347 0 5cqw, #202a55 5cqw 10cqw); }
+.tc-q { font-size: 56cqw; font-weight: 900; font-style: italic; line-height: 1; }
+.tc-bno { position: absolute; left: 6cqw; top: 5cqw; font-size: 8cqw; font-weight: 900; font-style: italic; }
 .cardzoom { position: fixed; inset: 0; z-index: 50; background: rgba(27, 36, 71, .78); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
-.tc.big { --w: min(72vw, 48vh); animation: cardin .45s cubic-bezier(.2, 1.4, .4, 1) both; }
+.tc.big { --w: min(78vw, 56vh); animation: cardin .45s cubic-bezier(.2, 1.4, .4, 1) both; }
 .cz-rar { font-weight: 800; font-size: 22px; color: #fff; padding: 6px 18px; border-radius: 99px; background: #4263eb; }
 .cz-rar.r2 { background: #099268; } .cz-rar.r3 { background: #7048e8; } .cz-rar.r4 { background: #f76707; }
 @keyframes cardin { from { transform: scale(.4) rotate(-8deg); opacity: 0; } to { transform: none; opacity: 1; } }

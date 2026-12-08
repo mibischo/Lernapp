@@ -236,12 +236,20 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&
 /** Eine Karte als HTML; ohne "owned" die Rückseite mit der Nummer. */
 export function cardHTML(card, owned = true, cls = '') {
   const no = String(card.no).padStart(2, '0');
-  if (!owned) return `<div class="tc back ${cls}" data-id="${card.id}"><div class="tc-in"><span class="tc-q">?</span><span class="tc-bno">${no}</span></div></div>`;
-  return `<div class="tc r${card.stufe} ${cls}" data-id="${card.id}"><div class="tc-in">
-    <div class="tc-top"><span class="tc-no">${no}</span><span class="tc-rar">${'★'.repeat(card.stufe)}</span></div>
-    <div class="tc-img">${card.svg || `<img src="${card.url}" alt="" draggable="false">`}<i class="tc-shine"></i></div>
-    <div class="tc-name">${esc(card.titel)}</div>
-    <div class="tc-sub">${esc(card.ort || RARITY[card.stufe])}</div>
-    <div class="tc-vals">${VALS.map((v, i) => `<span><small>${v}</small><b>${card.werte[i] || 0}</b><em><i style="width:${card.werte[i] || 0}%"></i></em></span>`).join('')}</div>
-  </div></div>`;
+  if (!owned) return `<div class="tc back ${cls}" data-id="${card.id}"><div class="tc-in"><div class="tc-body"><span class="tc-q">?</span><span class="tc-bno">${no}</span></div></div></div>`;
+  const w = VALS.map((_, i) => card.werte[i] || 0);
+  const total = Math.round((w[0] + w[1] + w[2]) / 3);
+  const len = card.titel.length;
+  return `<div class="tc r${card.stufe} ${cls}" data-id="${card.id}"><div class="tc-in"><div class="tc-body">
+    <div class="tc-art">${card.svg || `<img src="${card.url}" alt="" draggable="false">`}</div>
+    <i class="tc-edge"></i>
+    <div class="tc-badge"><b>${total}</b><small>${card.svg ? 'TRICK' : 'FOTO'}</small></div>
+    <span class="tc-no">#${no}</span><span class="tc-stars">${'★'.repeat(card.stufe)}</span>
+    <div class="tc-foot">
+      <div class="tc-name ${len > 17 ? 'xl' : len > 13 ? 'l' : len > 10 ? 'm' : ''}">${esc(card.titel)}</div>
+      <div class="tc-sub">${esc(card.ort || RARITY[card.stufe])}</div>
+      <div class="tc-vals">${VALS.map((v, i) => `<span><b>${w[i]}</b><small>${v}</small></span>`).join('')}</div>
+    </div>
+    <i class="tc-holo"></i><i class="tc-glit"></i>
+  </div></div></div>`;
 }
